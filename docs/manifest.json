@@ -1,0 +1,18 @@
+{
+  "name": "Salão da Josy",
+  "short_name": "Salão da Josy",
+  "description": "Agendamento online e acompanhamento de horários do Salão da Josy.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#FAF7F2",
+  "theme_color": "#FAF7F2",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

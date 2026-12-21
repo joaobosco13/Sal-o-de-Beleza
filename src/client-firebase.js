@@ -78,6 +78,11 @@ function isEmbeddedIframe() {
   }
 }
 
+function isInAppBrowser() {
+  const ua = navigator.userAgent || '';
+  return /(Instagram|FBAN|FBAV|FB_IAB|Line\/|WhatsApp|WebView|; wv\))/i.test(ua);
+}
+
 async function signInWithGoogle() {
   if (normalizeLocalhostGuard()) {
     return { redirected: true };
@@ -93,13 +98,16 @@ async function signInWithGoogle() {
       'auth/popup-blocked',
       'auth/popup-closed-by-user',
       'auth/cancelled-popup-request',
-      'auth/unauthorized-domain'
+      'auth/unauthorized-domain',
+      'auth/operation-not-supported-in-this-environment'
     ];
-    if (popupFallbackCodes.includes(code) || isEmbeddedIframe()) {
+    if (popupFallbackCodes.includes(code) || isEmbeddedIframe() || isInAppBrowser()) {
       const wrapped = new Error(
-        code === 'auth/unauthorized-domain'
-          ? 'Domínio ainda em propagação ou não autorizado. Tente abrir no navegador e recarregar em alguns instantes.'
-          : 'Não foi possível abrir o pop-up de login aqui. Abra a página diretamente no navegador para entrar com o Google.'
+        isInAppBrowser()
+          ? 'O navegador interno do aplicativo bloqueia o login do Google. Toque no menu (⋮) e escolha "Abrir no Chrome / Safari".'
+          : code === 'auth/unauthorized-domain'
+            ? 'Domínio ainda em propagação ou não autorizado. Tente recarregar em alguns instantes.'
+            : 'Não foi possível abrir o pop-up de login aqui. Abra a página diretamente no navegador do celular para entrar com o Google.'
       );
       wrapped.code = code;
       wrapped.needsStandaloneBrowser = true;
@@ -187,6 +195,7 @@ window.JosyFirebase = {
   handleFirestoreError,
   getStandaloneUrl,
   isEmbeddedIframe,
+  isInAppBrowser,
   signInWithGoogle,
   signOutUser,
   getIdToken,

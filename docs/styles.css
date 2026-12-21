@@ -1333,6 +1333,29 @@ textarea.input {
   display: none !important;
 }
 
+/* In-app WebView helper banner */
+.inapp-banner {
+  background: var(--status-pending-bg);
+  color: var(--status-pending-fg);
+  border-bottom: 1px solid rgba(164, 90, 18, 0.2);
+  padding: 10px 0;
+  font-size: 0.82rem;
+}
+
+.inapp-banner-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* Mobile Floating Booking Bar & Bottom Navigation (hidden on desktop) */
+.mobile-booking-bar,
+.mobile-bottom-nav {
+  display: none;
+}
+
 @media (max-width: 960px) {
   .hero-grid,
   .booking-layout,
@@ -1359,30 +1382,344 @@ textarea.input {
   }
 
   .admin-sidebar {
-    padding: 18px;
+    padding: 16px;
+    gap: 14px;
   }
 
   .admin-nav {
     flex-direction: row;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 4px;
+  }
+
+  .admin-nav::-webkit-scrollbar {
+    display: none;
   }
 
   .admin-nav-btn {
     width: auto;
+    flex-shrink: 0;
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 768px) {
+  html, body {
+    overflow-x: clip;
+  }
+
+  .container {
+    width: min(1160px, calc(100% - 28px));
+  }
+
+  /* Compact top bar on phones */
+  .header-inner {
+    min-height: 60px;
+    gap: 10px;
+  }
+
+  .brand-name {
+    font-size: 1.45rem;
+  }
+
+  .brand-sub {
+    display: none;
+  }
+
+  #header-book-btn {
+    display: none;
+  }
+
+  #header-admin-link {
+    padding: 8px 13px;
+    font-size: 0.8rem;
+  }
+
+  /* Tighter vertical rhythm for mobile screens */
+  .hero {
+    padding: 26px 0 42px;
+  }
+
+  .hero-grid {
+    gap: 26px;
+  }
+
+  h1 {
+    font-size: clamp(2rem, 8.2vw, 2.75rem);
+  }
+
+  h2 {
+    font-size: clamp(1.65rem, 6.5vw, 2.2rem);
+  }
+
+  .hero-lead {
+    font-size: 0.96rem;
+    margin: 14px 0 22px;
+  }
+
+  .hero-cta {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .hero-cta .btn {
+    width: 100%;
+    min-height: 48px;
+  }
+
+  .hero-highlights {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 28px;
+    padding-top: 20px;
+  }
+
+  .highlight-item strong {
+    font-size: 1.05rem;
+  }
+
+  .highlight-item span {
+    font-size: 0.74rem;
+    line-height: 1.3;
+    display: block;
+  }
+
+  .hero-photo-frame {
+    border-radius: 120px 120px 18px 18px;
+    aspect-ratio: 4 / 3.1;
+  }
+
+  .hero-caption-card {
+    padding: 11px 14px;
+    max-width: calc(100% - 28px);
+  }
+
+  .section {
+    padding: 44px 0;
+  }
+
+  .section-header {
+    margin-bottom: 22px;
+    gap: 14px;
+  }
+
+  /* Horizontal swipeable category pills */
+  .filter-pills {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    width: 100%;
+    padding-bottom: 4px;
+  }
+
+  .filter-pills::-webkit-scrollbar {
+    display: none;
+  }
+
+  .pill {
+    flex-shrink: 0;
+    min-height: 40px;
+  }
+
+  .services-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .service-card {
+    padding: 18px;
+    gap: 14px;
+  }
+
+  .card {
+    padding: 20px 16px;
+    border-radius: var(--radius-md);
+  }
+
+  .quick-service-list {
+    grid-template-columns: 1fr;
+    max-height: 220px;
+  }
+
+  /* Horizontal swipeable date carousel on phones */
+  .date-strip {
+    display: flex;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    gap: 8px;
+    padding-bottom: 4px;
+  }
+
+  .date-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .date-chip {
+    flex: 0 0 72px;
+    scroll-snap-align: start;
+    min-height: 70px;
+    justify-content: center;
+  }
+
+  /* 3-column thumb-friendly time slots */
+  .slots-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .slot-btn {
+    min-height: 44px;
+    font-size: 0.92rem;
+  }
+
+  /* Prevent Safari iOS auto-zoom on focus (16px minimum) */
+  .input, select.input, textarea.input {
+    font-size: 16px;
+    min-height: 46px;
+  }
+
   .form-grid {
     grid-template-columns: 1fr;
   }
 
-  .hero-highlights {
-    grid-template-columns: 1fr;
-    gap: 12px;
+  .btn {
+    min-height: 44px;
+  }
+
+  .btn-xs {
+    min-height: 36px;
   }
 
   .about-photo:nth-child(2) {
     transform: none;
   }
+
+  /* Floating mobile booking bar above bottom nav */
+  .mobile-booking-bar {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    z-index: 45;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px 10px 16px;
+    border-radius: 16px;
+    background: var(--bg-deep);
+    color: #faf7f2;
+    box-shadow: 0 12px 30px -10px rgba(35, 25, 23, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+  }
+
+  .mobile-booking-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .mobile-booking-info strong {
+    font-size: 0.98rem;
+    line-height: 1.2;
+  }
+
+  .mobile-booking-info span {
+    font-size: 0.75rem;
+    color: rgba(250, 247, 242, 0.75);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Fixed bottom mobile app bar */
+  .mobile-bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--border);
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .mobile-nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 48px;
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: var(--ink-muted);
+    border-radius: 10px;
+    transition: color 0.18s var(--ease), background 0.18s var(--ease);
+  }
+
+  .mobile-nav-item.active {
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  /* Reserve space so bottom nav never covers footer or toast */
+  .site-footer {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .toast-stack {
+    left: 14px;
+    right: 14px;
+    bottom: calc(130px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .toast {
+    max-width: 100%;
+  }
+
+  /* Mobile Admin Panel polish */
+  .admin-main {
+    padding: 18px 14px 36px;
+  }
+
+  .toolbar-group {
+    width: 100%;
+  }
+
+  #appt-search-filter,
+  #appt-date-filter {
+    width: 100% !important;
+  }
+
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .kpi-card {
+    padding: 14px;
+  }
+
+  .kpi-value {
+    font-size: 1.7rem;
+  }
+
+  .login-card {
+    padding: 26px 20px;
+  }
+
+  .modal-panel {
+    padding: 20px 16px;
+    border-radius: var(--radius-md);
+  }
 }
+

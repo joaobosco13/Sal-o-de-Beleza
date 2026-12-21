@@ -331,7 +331,29 @@
     }
   }
 
+  function renderMobileBookingBar() {
+    const bar = document.getElementById('mobile-booking-bar');
+    if (!bar) return;
+    const selected = getSelectedServices();
+    if (!selected.length) {
+      bar.classList.add('hidden');
+      return;
+    }
+
+    const totalDur = getTotalDuration();
+    const totalPrice = getTotalPrice();
+    document.getElementById('mobile-bar-total').textContent = formatBRL(totalPrice);
+    document.getElementById('mobile-bar-meta').textContent =
+      `${selected.length} ${selected.length === 1 ? 'serviço' : 'serviços'} · ${formatDuration(totalDur)}`;
+    const cta = document.getElementById('mobile-bar-cta');
+    if (cta) {
+      cta.textContent = state.selectedSlot ? 'Finalizar dados →' : 'Escolher horário →';
+    }
+    bar.classList.remove('hidden');
+  }
+
   function renderSummary() {
+    renderMobileBookingBar();
     const container = document.getElementById('summary-content');
     const selected = getSelectedServices();
 
@@ -675,6 +697,57 @@
         errBox.textContent = err.message;
         errBox.classList.remove('hidden');
       }
+    });
+
+    // Mobile in-app browser (WhatsApp / Instagram) guidance banner
+    if (fb.isInAppBrowser && fb.isInAppBrowser()) {
+      const banner = document.getElementById('inapp-browser-banner');
+      if (banner) banner.classList.remove('hidden');
+    }
+    const copySiteBtn = document.getElementById('copy-site-link-btn');
+    if (copySiteBtn) {
+      copySiteBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(window.location.href);
+          showToast('Link copiado! Cole no Chrome ou Safari.');
+        } catch {
+          showToast(window.location.href);
+        }
+      });
+    }
+
+    // Mobile bottom navigation active indicator
+    const mobileNavLinks = Array.from(document.querySelectorAll('.mobile-nav-item[data-mobile-nav]'));
+    const sections = ['inicio', 'servicos', 'agendar', 'consultar']
+      .map((id) => document.getElementById(id))
+      .filter(Boolean);
+
+    function updateMobileNavActive(activeId) {
+      mobileNavLinks.forEach((link) => {
+        link.classList.toggle('active', link.dataset.mobileNav === activeId);
+      });
+      const bar = document.getElementById('mobile-booking-bar');
+      if (bar && getSelectedServices().length > 0) {
+        // Hide floating summary bar while client is already inside the booking form
+        bar.classList.toggle('hidden', activeId === 'agendar');
+      }
+    }
+
+    if ('IntersectionObserver' in window && sections.length) {
+      const io = new IntersectionObserver(
+        (entries) => {
+          const visible = entries
+            .filter((e) => e.isIntersecting)
+            .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+          if (visible?.target?.id) updateMobileNavActive(visible.target.id);
+        },
+        { rootMargin: '-25% 0px -55% 0px', threshold: [0.1, 0.35, 0.6] }
+      );
+      sections.forEach((sec) => io.observe(sec));
+    }
+
+    mobileNavLinks.forEach((link) => {
+      link.addEventListener('click', () => updateMobileNavActive(link.dataset.mobileNav));
     });
 
     // Gate client appointments real-time listener strictly inside onAuthStateChanged
