@@ -560,6 +560,16 @@ async function handleApi(req, res, urlObj) {
       const birthdaysMonth = allClients
         .filter((c) => c.is_birthday_month)
         .sort((a, b) => (a.birth_day || 99) - (b.birth_day || 99));
+      const recentClients = [...allClients]
+        .sort((a, b) => {
+          if (a.is_birthday_today !== b.is_birthday_today) {
+            return a.is_birthday_today ? -1 : 1;
+          }
+          return String(b.updated_at || b.created_at || '').localeCompare(
+            String(a.updated_at || a.created_at || '')
+          );
+        })
+        .slice(0, 6);
 
       return sendJson(res, 200, {
         today: todayStr,
@@ -575,7 +585,8 @@ async function handleApi(req, res, urlObj) {
         },
         next_pending: pending.slice(0, 5),
         next_confirmed: activeConfirmed.slice(0, 6),
-        birthdays_month: birthdaysMonth.slice(0, 6)
+        birthdays_month: birthdaysMonth.slice(0, 6),
+        recent_clients: recentClients
       });
     }
 
@@ -629,6 +640,92 @@ async function handleApi(req, res, urlObj) {
         },
         clients: filtered
       });
+    }
+
+    if (method === 'POST' && pathname === '/api/admin/clients') {
+      const body = await readJsonBody(req);
+      const name = String(body.name || '').trim();
+      const phone = String(body.phone || '').trim();
+      const digits = phone.replace(/\D/g, '');
+      const email = String(body.email || '').trim().toLowerCase();
+      const rawBirth = String(body.birth_date || '').trim();
+      const parsedBirth = rawBirth ? parseBirthDate(rawBirth) : null;
+
+      if (name.length < 2) return sendJson(res, 400, { error: 'Informe o nome completo da cliente.' });
+      if (digits.length < 10) {
+        return sendJson(res, 400, { error: 'Informe um WhatsApp/telefone válido com DDD.' });
+      }
+      if (rawBirth && !parsedBirth) {
+        return sendJson(res, 400, { error: 'Informe uma data de nascimento válida.' });
+      }
+
+      const nowIso = new Date().toISOString();
+      const ref = db.collection('clients').doc();
+      const record = {
+        uid: ref.id,
+        name,
+        email,
+        photo_url: '',
+        phone,
+        phone_digits: digits,
+        birth_date: parsedBirth ? parsedBirth.birth_date : '',
+        birth_month: parsedBirth ? parsedBirth.birth_month : 0,
+        birth_day: parsedBirth ? parsedBirth.birth_day : 0,
+        appointments_count: 0,
+        last_appointment_date: '',
+        source: 'manual',
+        created_at: nowIso,
+        updated_at: nowIso
+      };
+      await ref.set(record);
+      return sendJson(res, 201, { client: { id: ref.id, ...record } });
+    }
+
+    const adminClientMatch = pathname.match(/^\/api\/admin\/clients\/([^/]+)$/);
+    if (method === 'PUT' && adminClientMatch) {
+      const clientId = decodeURIComponent(adminClientMatch[1]);
+      const ref = db.collection('clients').doc(clientId);
+      const snap = await ref.get();
+      if (!snap.exists) return sendJson(res, 404, { error: 'Cliente não encontrada.' });
+
+      const existing = snap.data();
+      const body = await readJsonBody(req);
+      const name = String(body.name || '').trim();
+      const phone = String(body.phone || '').trim();
+      const digits = phone.replace(/\D/g, '');
+      const email = String(body.email !== undefined ? body.email : existing.email || '')
+        .trim()
+        .toLowerCase();
+      const rawBirth = String(body.birth_date !== undefined ? body.birth_date : existing.birth_date || '').trim();
+      const parsedBirth = rawBirth ? parseBirthDate(rawBirth) : null;
+
+      if (name.length < 2) return sendJson(res, 400, { error: 'Informe o nome completo da cliente.' });
+      if (digits.length < 10) {
+        return sendJson(res, 400, { error: 'Informe um WhatsApp/telefone válido com DDD.' });
+      }
+      if (rawBirth && !parsedBirth) {
+        return sendJson(res, 400, { error: 'Informe uma data de nascimento válida.' });
+      }
+
+      const updated = {
+        ...existing,
+        name,
+        email,
+        phone,
+        phone_digits: digits,
+        birth_date: parsedBirth ? parsedBirth.birth_date : '',
+        birth_month: parsedBirth ? parsedBirth.birth_month : 0,
+        birth_day: parsedBirth ? parsedBirth.birth_day : 0,
+        updated_at: new Date().toISOString()
+      };
+      await ref.set(updated, { merge: true });
+      return sendJson(res, 200, { client: { id: clientId, ...updated } });
+    }
+
+    if (method === 'DELETE' && adminClientMatch) {
+      const clientId = decodeURIComponent(adminClientMatch[1]);
+      await db.collection('clients').doc(clientId).delete();
+      return sendJson(res, 200, { ok: true });
     }
 
     if (method === 'GET' && pathname === '/api/admin/appointments') {

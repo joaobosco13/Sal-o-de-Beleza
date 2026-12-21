@@ -427,6 +427,20 @@
     }
   }
 
+  function openWelcomeModal() {
+    const modal = document.getElementById('welcome-register-modal');
+    if (!modal) return;
+    document.getElementById('welcome-modal-error')?.classList.add('hidden');
+    if (fb.isInAppBrowser && fb.isInAppBrowser()) {
+      document.getElementById('welcome-inapp-note')?.classList.remove('hidden');
+    }
+    modal.classList.remove('hidden');
+  }
+
+  function closeWelcomeModal() {
+    document.getElementById('welcome-register-modal')?.classList.add('hidden');
+  }
+
   function openProfileModal(isEditing = false) {
     const errBox = document.getElementById('profile-modal-error');
     errBox.classList.add('hidden');
@@ -786,6 +800,32 @@
       triggerGoogleSignIn(true);
     });
 
+    document.getElementById('close-welcome-modal')?.addEventListener('click', closeWelcomeModal);
+    document.getElementById('welcome-dismiss-btn')?.addEventListener('click', closeWelcomeModal);
+    document.getElementById('welcome-google-btn')?.addEventListener('click', async () => {
+      const btn = document.getElementById('welcome-google-btn');
+      const errBox = document.getElementById('welcome-modal-error');
+      errBox?.classList.add('hidden');
+      btn.disabled = true;
+      btn.textContent = 'Verificando conta Google...';
+      try {
+        const res = await fb.signInWithGoogle();
+        if (res?.redirected) return;
+        state.promptProfileAfterLogin = true;
+        closeWelcomeModal();
+      } catch (err) {
+        if (errBox) {
+          errBox.textContent = err.message;
+          errBox.classList.remove('hidden');
+        } else {
+          showToast(err.message, 'error');
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Entrar com Google e verificar cadastro';
+      }
+    });
+
     document.getElementById('close-profile-modal')?.addEventListener('click', closeProfileModal);
     document.getElementById('profile-modal-dismiss')?.addEventListener('click', closeProfileModal);
     document.getElementById('profile-modal-form')?.addEventListener('submit', async (e) => {
@@ -811,7 +851,7 @@
         document.getElementById('client-birth-date').value = client.birth_date;
         renderClientAuthUI();
         closeProfileModal();
-        showToast('Cadastro salvo com sucesso!');
+        showToast('Cadastro concluído! Agora você já está registrada no Salão da Josy.');
       } catch (err) {
         errBox.textContent = err.message;
         errBox.classList.remove('hidden');
@@ -895,8 +935,10 @@
       link.addEventListener('click', () => updateMobileNavActive(link.dataset.mobileNav));
     });
 
-    // Gate client appointments real-time listener strictly inside onAuthStateChanged
+    // Check if the visitor is signed in & registered as soon as the page opens
     fb.onAuthStateChanged((user) => {
+      const isInitial = !state.initialAuthCheckDone;
+      state.initialAuthCheckDone = true;
       state.user = user;
       if (state.unsubMine) {
         state.unsubMine();
@@ -904,9 +946,9 @@
       }
       renderClientAuthUI();
       if (user) {
-        const shouldPrompt = Boolean(state.promptProfileAfterLogin);
+        closeWelcomeModal();
         state.promptProfileAfterLogin = false;
-        loadClientProfile(shouldPrompt);
+        loadClientProfile(true);
 
         state.unsubMine = fb.subscribeMyAppointments(
           user.uid,
@@ -919,6 +961,9 @@
         );
       } else {
         state.clientProfile = null;
+        if (isInitial) {
+          openWelcomeModal();
+        }
       }
     });
 

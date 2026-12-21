@@ -136,6 +136,20 @@
             <div id="overview-confirmed-list" class="admin-appt-list"></div>
           </div>
         </div>
+
+        <div class="card" style="margin-top: 22px;">
+          <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px;">
+            <div>
+              <p class="eyebrow" style="margin-bottom: 2px;">Base de Relacionamento</p>
+              <h3>Clientes cadastradas no sistema</h3>
+            </div>
+            <div class="toolbar-group">
+              <button type="button" class="btn btn-outline btn-xs" id="overview-new-client-btn">+ Cadastrar cliente</button>
+              <button type="button" class="btn btn-soft btn-xs" id="goto-clients-btn">Ver todas as clientes</button>
+            </div>
+          </div>
+          <div id="overview-clients-list" class="admin-appt-list"></div>
+        </div>
       </section>
 
       <!-- TAB: APPOINTMENTS -->
@@ -174,7 +188,10 @@
             <p class="eyebrow" style="margin-bottom: 4px;">Relacionamento</p>
             <h2 style="font-size: 2.1rem;">Clientes & Aniversariantes</h2>
           </div>
-          <button type="button" class="btn btn-outline btn-sm" id="clients-refresh-btn">Atualizar lista</button>
+          <div class="toolbar-group">
+            <button type="button" class="btn btn-primary btn-sm" id="clients-new-btn">+ Cadastrar cliente</button>
+            <button type="button" class="btn btn-outline btn-sm" id="clients-refresh-btn">Atualizar lista</button>
+          </div>
         </div>
 
         <div class="kpi-grid" id="clients-kpis"></div>
@@ -581,6 +598,40 @@
         <div class="form-field full" style="display: flex; justify-content: flex-end; gap: 10px; flex-direction: row;">
           <button type="button" class="btn btn-soft btn-sm" data-close-modal="service-modal">Cancelar</button>
           <button type="submit" class="btn btn-primary btn-sm">Salvar serviço</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Client Create / Edit -->
+  <div class="modal-backdrop hidden" id="client-modal">
+    <div class="modal-panel" style="max-width: 480px;">
+      <div class="modal-head">
+        <h3 id="client-modal-title">Cadastrar cliente</h3>
+        <button type="button" class="modal-close" data-close-modal="client-modal">×</button>
+      </div>
+      <div id="client-modal-error" class="alert alert-error hidden"></div>
+      <form id="client-form" class="form-grid">
+        <input type="hidden" id="c-id" />
+        <div class="form-field full">
+          <label for="c-name">Nome completo *</label>
+          <input id="c-name" type="text" class="input" placeholder="Ex.: Maria Oliveira" required />
+        </div>
+        <div class="form-field">
+          <label for="c-phone">WhatsApp / Telefone *</label>
+          <input id="c-phone" type="tel" class="input" placeholder="(11) 99999-9999" required />
+        </div>
+        <div class="form-field">
+          <label for="c-birth-date">Data de nascimento</label>
+          <input id="c-birth-date" type="date" class="input" />
+        </div>
+        <div class="form-field full">
+          <label for="c-email">E-mail (opcional)</label>
+          <input id="c-email" type="email" class="input" placeholder="cliente@email.com" />
+        </div>
+        <div class="form-field full" style="display: flex; justify-content: flex-end; gap: 10px; flex-direction: row;">
+          <button type="button" class="btn btn-soft btn-sm" data-close-modal="client-modal">Cancelar</button>
+          <button type="submit" class="btn btn-primary btn-sm">Salvar cliente</button>
         </div>
       </form>
     </div>

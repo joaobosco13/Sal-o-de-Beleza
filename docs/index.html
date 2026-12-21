@@ -312,6 +312,34 @@
     </div>
   </div>
 
+  <!-- Automatic Client Registration Check Modal on Page Open -->
+  <div class="modal-backdrop hidden" id="welcome-register-modal" role="dialog" aria-modal="true" aria-labelledby="welcome-modal-title">
+    <div class="modal-panel" style="max-width: 440px;">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow" style="margin-bottom: 4px;">Salão da Josy</p>
+          <h3 id="welcome-modal-title" style="margin: 0;">Vamos verificar seu cadastro</h3>
+        </div>
+        <button type="button" class="modal-close" id="close-welcome-modal" aria-label="Fechar">×</button>
+      </div>
+      <p style="font-size: 0.92rem; color: var(--ink-muted); margin-top: 0;">
+        Entre com sua conta Google em 1 clique para verificarmos se você já está cadastrada. Se ainda não tiver cadastro, você informa apenas seu <strong>WhatsApp</strong> e <strong>data de nascimento</strong>.
+      </p>
+      <div id="welcome-modal-error" class="alert alert-error hidden"></div>
+      <div id="welcome-inapp-note" class="info-note hidden" style="margin-bottom: 14px;">
+        Você abriu pelo WhatsApp ou Instagram. Se o login do Google não abrir aqui, toque no menu (⋮) e escolha <strong>Abrir no Chrome / Safari</strong>.
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 16px;">
+        <button type="button" class="btn btn-primary" id="welcome-google-btn" style="width: 100%; padding: 13px 16px;">
+          Entrar com Google e verificar cadastro
+        </button>
+        <button type="button" class="btn btn-soft btn-sm" id="welcome-dismiss-btn" style="width: 100%;">
+          Ver serviços primeiro
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Quick Client Profile Registration Modal -->
   <div class="modal-backdrop hidden" id="profile-modal">
     <div class="modal-panel" style="max-width: 460px;">

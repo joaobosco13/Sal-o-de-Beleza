@@ -267,6 +267,18 @@
         confBox.innerHTML = data.next_confirmed.map((a) => renderAppointmentCard(a, true)).join('');
         bindAppointmentActions(confBox, data.next_confirmed);
       }
+
+      const clientsBox = document.getElementById('overview-clients-list');
+      if (clientsBox) {
+        const recent = data.recent_clients || [];
+        if (!recent.length) {
+          clientsBox.innerHTML =
+            '<div class="empty-state">Nenhuma cliente cadastrada ainda. Assim que uma cliente entrar com o Google ou você cadastrar aqui, ela aparecerá nesta lista.</div>';
+        } else {
+          clientsBox.innerHTML = recent.map((c) => renderClientCard(c, true)).join('');
+          bindClientActions(clientsBox, recent);
+        }
+      }
     } catch (err) {
       if (err.status === 401 || err.status === 403) showLogin(err.message);
       else showToast(err.message, 'error');
@@ -303,7 +315,7 @@
     return `${d}/${m}`;
   }
 
-  function renderClientCard(c) {
+  function renderClientCard(c, compact = false) {
     const firstName = String(c.name || 'Cliente').trim().split(/\s+/)[0];
     let birthdayBadge = '';
     if (c.is_birthday_today) {
@@ -316,6 +328,11 @@
       birthdayBadge = `<span class="badge" style="background: var(--bg-soft); color: var(--ink-muted);">🎂 Em ${c.days_until_birthday} ${dayLabel}</span>`;
     }
 
+    const originBadge =
+      c.source === 'manual'
+        ? '<span style="font-size:0.72rem; color:var(--ink-muted); background:var(--bg-soft); padding:2px 8px; border-radius:999px;">Manual</span>'
+        : '<span style="font-size:0.72rem; color:var(--status-confirmed-fg); background:var(--status-confirmed-bg); padding:2px 8px; border-radius:999px;">Google</span>';
+
     const birthdayMsg = `Olá ${firstName}! Aqui é a Josy do Salão da Josy. Passando para desejar um feliz aniversário cheio de saúde, alegria e beleza! Quando quiser agendar um cuidado especial no salão, é só me chamar.`;
     const regularMsg = `Olá ${firstName}! Aqui é a Josy do Salão da Josy. Tudo bem?`;
     const phoneRef = c.phone_digits || c.phone || '';
@@ -327,6 +344,7 @@
           <div>
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
               <strong style="font-size: 1rem;">${escapeHtml(c.name || 'Sem nome')}</strong>
+              ${originBadge}
               ${c.email ? `<span style="font-size: 0.8rem; color: var(--ink-light);">${escapeHtml(c.email)}</span>` : ''}
             </div>
           </div>
@@ -339,10 +357,10 @@
           <span><strong>Agendamentos:</strong> ${Number(c.appointments_count) || 0}${c.last_appointment_date ? ` · último em ${escapeHtml(formatDateCompact(c.last_appointment_date))}` : ''}</span>
         </div>
 
-        ${
-          hasPhone
-            ? `
-              <div class="admin-appt-actions">
+        <div class="admin-appt-actions">
+          ${
+            hasPhone
+              ? `
                 <a
                   href="${buildWhatsAppUrl(phoneRef, birthdayMsg)}"
                   target="_blank"
@@ -359,12 +377,56 @@
                 >
                   WhatsApp ↗
                 </a>
-              </div>
-            `
-            : ''
-        }
+              `
+              : ''
+          }
+          <button type="button" class="btn btn-outline btn-xs" data-client-action="edit" data-client-id="${escapeHtml(c.id)}">Editar</button>
+          ${
+            !compact
+              ? `<button type="button" class="btn btn-soft btn-xs" style="color: var(--status-closed-fg);" data-client-action="delete" data-client-id="${escapeHtml(c.id)}">Excluir</button>`
+              : ''
+          }
+        </div>
       </article>
     `;
+  }
+
+  function openClientModal(client = null) {
+    document.getElementById('client-modal-error').classList.add('hidden');
+    document.getElementById('client-modal-title').textContent = client
+      ? `Editar cliente — ${client.name}`
+      : 'Cadastrar nova cliente';
+    document.getElementById('c-id').value = client ? client.id : '';
+    document.getElementById('c-name').value = client ? client.name || '' : '';
+    document.getElementById('c-phone').value = client ? maskPhone(client.phone || '') : '';
+    document.getElementById('c-birth-date').value = client ? client.birth_date || '' : '';
+    document.getElementById('c-email').value = client ? client.email || '' : '';
+    openModal('client-modal');
+  }
+
+  function bindClientActions(container, listRef) {
+    container.querySelectorAll('[data-client-action]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.clientId;
+        const action = btn.dataset.clientAction;
+        const client = listRef.find((x) => x.id === id);
+        if (!client) return;
+
+        if (action === 'edit') {
+          openClientModal(client);
+        } else if (action === 'delete') {
+          if (!window.confirm(`Deseja remover o cadastro de "${client.name}"?`)) return;
+          try {
+            await api(`/api/admin/clients/${encodeURIComponent(id)}`, { method: 'DELETE' });
+            showToast('Cadastro da cliente removido.');
+            await loadOverview();
+            if (state.activeTab === 'clients') await loadClients();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        }
+      });
+    });
   }
 
   async function loadClients() {
@@ -395,7 +457,7 @@
         <div class="kpi-card">
           <div class="kpi-label">Total de clientes</div>
           <div class="kpi-value">${stats.total_clients || 0}</div>
-          <div class="kpi-sub">Cadastros com conta Google</div>
+          <div class="kpi-sub">Cadastradas no sistema</div>
         </div>
         <div class="kpi-card ${stats.birthdays_today > 0 ? 'kpi-highlight' : ''}">
           <div class="kpi-label">Aniversariantes hoje</div>
@@ -420,7 +482,8 @@
           '<div class="empty-state">Nenhuma cliente encontrada com os filtros atuais.</div>';
         return;
       }
-      listBox.innerHTML = state.clients.map(renderClientCard).join('');
+      listBox.innerHTML = state.clients.map((c) => renderClientCard(c, false)).join('');
+      bindClientActions(listBox, state.clients);
     } catch (err) {
       if (err.status === 401 || err.status === 403) showLogin(err.message);
       else showToast(err.message, 'error');
@@ -806,6 +869,53 @@
       document.getElementById('appt-search-filter').value = '';
       syncStatusFilterPills();
       loadAppointments();
+    });
+
+    document.getElementById('goto-clients-btn')?.addEventListener('click', () => {
+      switchTab('clients');
+    });
+    document.getElementById('overview-new-client-btn')?.addEventListener('click', () => {
+      openClientModal(null);
+    });
+    document.getElementById('clients-new-btn')?.addEventListener('click', () => {
+      openClientModal(null);
+    });
+    document.getElementById('c-phone')?.addEventListener('input', (e) => {
+      e.target.value = maskPhone(e.target.value);
+    });
+    document.getElementById('client-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById('client-modal-error');
+      errBox.classList.add('hidden');
+      const id = document.getElementById('c-id').value;
+      const payload = {
+        name: document.getElementById('c-name').value.trim(),
+        phone: document.getElementById('c-phone').value.trim(),
+        birth_date: document.getElementById('c-birth-date').value.trim(),
+        email: document.getElementById('c-email').value.trim()
+      };
+
+      try {
+        if (id) {
+          await api(`/api/admin/clients/${encodeURIComponent(id)}`, {
+            method: 'PUT',
+            body: JSON.stringify(payload)
+          });
+          showToast('Cadastro da cliente atualizado!');
+        } else {
+          await api('/api/admin/clients', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+          });
+          showToast('Cliente cadastrada com sucesso!');
+        }
+        closeModal('client-modal');
+        await loadOverview();
+        if (state.activeTab === 'clients') await loadClients();
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.classList.remove('hidden');
+      }
     });
 
     document.getElementById('clients-refresh-btn')?.addEventListener('click', loadClients);
