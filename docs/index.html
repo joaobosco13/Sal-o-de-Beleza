@@ -39,6 +39,24 @@
     </div>
   </header>
 
+  <div id="client-welcome-bar" class="client-welcome-bar hidden" role="status" aria-live="polite">
+    <div class="container client-welcome-inner">
+      <div class="client-welcome-user">
+        <img id="welcome-user-avatar" class="client-welcome-avatar hidden" alt="" referrerpolicy="no-referrer" />
+        <span id="welcome-user-initial" class="client-welcome-initial" aria-hidden="true">J</span>
+        <div class="client-welcome-text">
+          <strong id="welcome-user-greeting">Bem-vinda!</strong>
+          <span id="welcome-user-sub">Que bom ter você por aqui no Salão da Josy.</span>
+        </div>
+      </div>
+      <div class="client-welcome-actions">
+        <button type="button" class="btn btn-primary btn-xs hidden" id="welcome-bar-complete-btn">Completar dados</button>
+        <button type="button" class="btn btn-soft btn-xs" id="welcome-bar-profile-btn">Meu cadastro</button>
+        <button type="button" class="btn btn-outline btn-xs" id="welcome-bar-signout-btn">Sair</button>
+      </div>
+    </div>
+  </div>
+
   <div id="inapp-browser-banner" class="inapp-banner hidden" role="status">
     <div class="container inapp-banner-inner">
       <span>Para concluir o agendamento com sua conta Google sem bloqueio, toque no menu do aplicativo e escolha <strong>Abrir no Chrome / Safari</strong>.</span>

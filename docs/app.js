@@ -468,6 +468,14 @@
       state.clientProfile = data.client || null;
       applyClientProfileToForm();
       renderClientAuthUI();
+      if (data.is_new_registration) {
+        const firstName = String(
+          state.clientProfile?.name || state.user.displayName || 'Cliente'
+        )
+          .trim()
+          .split(/\s+/)[0];
+        showToast(`Bem-vinda, ${firstName}! Seu cadastro foi criado com sua conta Google.`);
+      }
       if (autoPromptIfIncomplete && data.needs_profile) {
         openProfileModal(false);
       }
@@ -491,6 +499,13 @@
 
   function renderClientAuthUI() {
     const headerBtn = document.getElementById('header-client-auth-btn');
+    const welcomeBar = document.getElementById('client-welcome-bar');
+    const welcomeGreeting = document.getElementById('welcome-user-greeting');
+    const welcomeSub = document.getElementById('welcome-user-sub');
+    const welcomeAvatar = document.getElementById('welcome-user-avatar');
+    const welcomeInitial = document.getElementById('welcome-user-initial');
+    const welcomeCompleteBtn = document.getElementById('welcome-bar-complete-btn');
+    const welcomeProfileBtn = document.getElementById('welcome-bar-profile-btn');
     const banner = document.getElementById('client-auth-banner');
     const quickBox = document.getElementById('client-quick-signin-box');
     const authActions = document.getElementById('my-appts-auth-actions');
@@ -498,15 +513,45 @@
     const resultsBox = document.getElementById('lookup-results');
 
     if (state.user) {
-      const displayName = state.clientProfile?.name || state.user.displayName || state.user.email;
-      const firstName = String(displayName).split(' ')[0];
+      const displayName =
+        state.clientProfile?.name ||
+        state.user.displayName ||
+        (state.user.email ? state.user.email.split('@')[0] : 'Cliente');
+      const firstName = String(displayName).trim().split(/\s+/)[0];
+      const hasProfile = Boolean(state.clientProfile?.phone && state.clientProfile?.birth_date);
+      const photoUrl = state.clientProfile?.photo_url || state.user.photoURL || '';
+
       if (headerBtn) {
         headerBtn.textContent = `Olá, ${firstName}`;
+      }
+      if (welcomeBar) {
+        welcomeBar.classList.remove('hidden');
+        if (welcomeGreeting) {
+          welcomeGreeting.textContent = `Bem-vinda, ${displayName}!`;
+        }
+        if (welcomeSub) {
+          welcomeSub.textContent = hasProfile
+            ? 'Seu cadastro está completo — que bom ter você por aqui no Salão da Josy.'
+            : 'Você já está cadastrada! Complete seu WhatsApp e data de nascimento.';
+        }
+        if (welcomeAvatar && welcomeInitial) {
+          if (photoUrl) {
+            welcomeAvatar.src = photoUrl;
+            welcomeAvatar.alt = displayName;
+            welcomeAvatar.classList.remove('hidden');
+            welcomeInitial.classList.add('hidden');
+          } else {
+            welcomeAvatar.classList.add('hidden');
+            welcomeInitial.textContent = firstName.charAt(0).toUpperCase() || 'C';
+            welcomeInitial.classList.remove('hidden');
+          }
+        }
+        if (welcomeCompleteBtn) welcomeCompleteBtn.classList.toggle('hidden', hasProfile);
+        if (welcomeProfileBtn) welcomeProfileBtn.classList.toggle('hidden', !hasProfile);
       }
       if (quickBox) quickBox.classList.add('hidden');
 
       banner.classList.remove('hidden');
-      const hasProfile = Boolean(state.clientProfile?.phone && state.clientProfile?.birth_date);
       banner.innerHTML = `
         <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;">
           <span>Conectada como <strong>${escapeHtml(displayName)}</strong> (${escapeHtml(state.user.email)}).</span>
@@ -536,6 +581,7 @@
       });
     } else {
       if (headerBtn) headerBtn.textContent = 'Entrar com Google';
+      if (welcomeBar) welcomeBar.classList.add('hidden');
       if (quickBox) quickBox.classList.remove('hidden');
       banner.classList.add('hidden');
       subtitle.textContent =
@@ -794,6 +840,18 @@
       } else {
         triggerGoogleSignIn(true);
       }
+    });
+
+    document.getElementById('welcome-bar-complete-btn')?.addEventListener('click', () => {
+      openProfileModal(false);
+    });
+    document.getElementById('welcome-bar-profile-btn')?.addEventListener('click', () => {
+      openProfileModal(true);
+    });
+    document.getElementById('welcome-bar-signout-btn')?.addEventListener('click', async () => {
+      await fb.signOutUser();
+      state.clientProfile = null;
+      showToast('Você saiu da sua conta.');
     });
 
     document.getElementById('step3-google-btn')?.addEventListener('click', () => {

@@ -274,7 +274,7 @@ async function handleApi(req, res, urlObj) {
     };
   }
 
-  async function upsertClientProfile(user, { name, phone, birth_date, appointmentDate = null }) {
+  async function upsertClientProfile(user, { name, phone, birth_date, appointmentDate = null } = {}) {
     const ref = db.collection('clients').doc(user.uid);
     const snap = await ref.get();
     const existing = snap.exists ? snap.data() : {};
@@ -282,10 +282,11 @@ async function handleApi(req, res, urlObj) {
     const cleanPhone = String(phone || existing.phone || '').trim();
     const cleanDigits = cleanPhone.replace(/\D/g, '');
     const parsedBirth = birth_date ? parseBirthDate(birth_date) : null;
+    const fallbackName = user.email ? user.email.split('@')[0] : 'Cliente';
 
     const record = {
       uid: user.uid,
-      name: String(name || existing.name || user.name || '').trim(),
+      name: String(name || existing.name || user.name || fallbackName).trim(),
       email: user.email || existing.email || '',
       photo_url: user.picture || existing.photo_url || '',
       phone: cleanPhone,
@@ -297,6 +298,7 @@ async function handleApi(req, res, urlObj) {
         ? (Number(existing.appointments_count) || 0) + 1
         : Number(existing.appointments_count) || 0,
       last_appointment_date: appointmentDate || existing.last_appointment_date || '',
+      source: existing.source || 'google',
       created_at: existing.created_at || nowIso,
       updated_at: nowIso
     };
@@ -309,8 +311,19 @@ async function handleApi(req, res, urlObj) {
     const user = await verifyBearerUser(req);
     if (!user) return sendJson(res, 401, { error: 'Entre com sua conta Google.' });
 
-    const snap = await db.collection('clients').doc(user.uid).get();
-    const client = snap.exists ? snap.data() : null;
+    const ref = db.collection('clients').doc(user.uid);
+    const snap = await ref.get();
+    let client = snap.exists ? snap.data() : null;
+    let isNewRegistration = false;
+
+    // Auto-register the person in /clients/{uid} as soon as they sign in with Google
+    if (!client) {
+      client = await upsertClientProfile(user, { name: user.name });
+      isNewRegistration = true;
+    } else if ((!client.photo_url && user.picture) || (!client.name && user.name)) {
+      client = await upsertClientProfile(user, {});
+    }
+
     const needsProfile =
       !client ||
       !client.phone_digits ||
@@ -319,6 +332,7 @@ async function handleApi(req, res, urlObj) {
 
     return sendJson(res, 200, {
       client,
+      is_new_registration: isNewRegistration,
       needs_profile: needsProfile,
       user: { uid: user.uid, email: user.email, name: user.name, picture: user.picture }
     });
