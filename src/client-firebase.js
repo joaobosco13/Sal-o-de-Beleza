@@ -106,7 +106,7 @@ async function signInWithGoogle() {
         isInAppBrowser()
           ? 'O navegador interno do aplicativo bloqueia o login do Google. Toque no menu (⋮) e escolha "Abrir no Chrome / Safari".'
           : code === 'auth/unauthorized-domain'
-            ? 'Domínio ainda em propagação ou não autorizado. Tente recarregar em alguns instantes.'
+            ? `O domínio atual (${window.location.hostname || window.location.origin}) não está autorizado para login com Google. Abra pelo link oficial (joaobosco13.github.io/Sal-o-de-Beleza/) ou envie esse domínio para liberação.`
             : 'Não foi possível abrir o pop-up de login aqui. Abra a página diretamente no navegador do celular para entrar com o Google.'
       );
       wrapped.code = code;
