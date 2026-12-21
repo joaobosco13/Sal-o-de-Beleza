@@ -1361,7 +1361,17 @@ textarea.input {
   .booking-layout,
   .about-grid,
   .footer-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hero-grid > *,
+  .booking-layout > *,
+  .about-grid > *,
+  .footer-grid > *,
+  .card,
+  .step-block {
+    min-width: 0;
+    max-width: 100%;
   }
 
   .hero-caption-card {
@@ -1378,7 +1388,7 @@ textarea.input {
   }
 
   .admin-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .admin-sidebar {
@@ -1512,6 +1522,7 @@ textarea.input {
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
     width: 100%;
+    max-width: 100%;
     padding-bottom: 4px;
   }
 
@@ -1525,7 +1536,7 @@ textarea.input {
   }
 
   .services-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
 
@@ -1537,16 +1548,21 @@ textarea.input {
   .card {
     padding: 20px 16px;
     border-radius: var(--radius-md);
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
   }
 
   .quick-service-list {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     max-height: 220px;
   }
 
   /* Horizontal swipeable date carousel on phones */
   .date-strip {
     display: flex;
+    width: 100%;
+    max-width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     scroll-snap-type: x mandatory;
@@ -1560,9 +1576,9 @@ textarea.input {
   }
 
   .date-chip {
-    flex: 0 0 72px;
+    flex: 0 0 70px;
     scroll-snap-align: start;
-    min-height: 70px;
+    min-height: 68px;
     justify-content: center;
   }
 
@@ -1570,11 +1586,13 @@ textarea.input {
   .slots-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
+    width: 100%;
   }
 
   .slot-btn {
     min-height: 44px;
     font-size: 0.92rem;
+    min-width: 0;
   }
 
   /* Prevent Safari iOS auto-zoom on focus (16px minimum) */
@@ -1584,7 +1602,7 @@ textarea.input {
   }
 
   .form-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .btn {
@@ -1671,9 +1689,9 @@ textarea.input {
     background: var(--accent-soft);
   }
 
-  /* Reserve space so bottom nav never covers footer or toast */
+  /* Reserve space so bottom nav + floating booking bar never cover footer or toast */
   .site-footer {
-    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(154px + env(safe-area-inset-bottom, 0px));
   }
 
   .toast-stack {
