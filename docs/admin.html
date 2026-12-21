@@ -67,6 +67,9 @@
             <span>Agendamentos</span>
             <span class="nav-count hidden" id="sidebar-pending-badge">0</span>
           </button>
+          <button type="button" class="admin-nav-btn" data-tab="tv" id="nav-tv">
+            <span>Painel TV</span>
+          </button>
           <button type="button" class="admin-nav-btn" data-tab="services" id="nav-services">
             <span>Serviços</span>
           </button>
@@ -80,6 +83,9 @@
       </div>
 
       <div style="display: flex; flex-direction: column; gap: 8px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.12);">
+        <a href="./tv.html" target="_blank" rel="noopener noreferrer" class="admin-nav-btn">
+          <span>Abrir Painel TV ↗</span>
+        </a>
         <a href="./index.html" target="_blank" rel="noopener noreferrer" class="admin-nav-btn">
           <span>Ver página das clientes ↗</span>
         </a>
@@ -98,6 +104,7 @@
             <h2 style="font-size: 2.1rem;">Olá, Josy</h2>
           </div>
           <div class="toolbar-group">
+            <a href="./tv.html" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">Abrir Painel TV ↗</a>
             <button type="button" class="btn btn-primary btn-sm" id="overview-new-appt-btn">+ Novo agendamento</button>
             <button type="button" class="btn btn-outline btn-sm" id="overview-refresh-btn">Atualizar</button>
           </div>
@@ -144,6 +151,7 @@
           <div class="filter-pills" id="appt-status-filters">
             <button type="button" class="pill active" data-status="all">Todos</button>
             <button type="button" class="pill" data-status="pending">Pendentes</button>
+            <button type="button" class="pill" data-status="in_progress">Em atendimento</button>
             <button type="button" class="pill" data-status="confirmed">Confirmados</button>
             <button type="button" class="pill" data-status="completed">Concluídos</button>
             <button type="button" class="pill" data-status="closed">Recusados / Cancelados</button>
@@ -156,6 +164,90 @@
         </div>
 
         <div id="appointments-list" class="admin-appt-list"></div>
+      </section>
+
+      <!-- TAB: PAINEL TV -->
+      <section id="tab-tv" class="admin-tab hidden">
+        <div class="admin-topbar">
+          <div>
+            <p class="eyebrow" style="margin-bottom: 4px;">Sala de Espera</p>
+            <h2 style="font-size: 2.1rem;">Painel para TV</h2>
+          </div>
+          <div class="toolbar-group">
+            <button type="button" class="btn btn-outline btn-sm" id="copy-tv-link-btn">Copiar link da TV</button>
+            <a href="./tv.html" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" id="open-tv-fullscreen-link">
+              Abrir Painel TV em Tela Cheia ↗
+            </a>
+          </div>
+        </div>
+
+        <div style="display: grid; gap: 22px;">
+          <div class="card">
+            <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px;">
+              <div>
+                <h3>Pré-visualização ao vivo (16:9)</h3>
+                <p style="margin: 4px 0 0; font-size: 0.85rem; color: var(--ink-muted);">
+                  Projetado para TVs widescreen: exibe até 24 clientes simultâneos por página com rotação automática e sem expor telefone ou valores.
+                </p>
+              </div>
+              <button type="button" class="btn btn-soft btn-xs" id="refresh-tv-preview-btn">Atualizar prévia</button>
+            </div>
+            <div class="tv-preview-bezel">
+              <div class="tv-preview-screen">
+                <iframe id="tv-preview-iframe" title="Prévia do Painel TV do Salão da Josy" src="about:blank"></iframe>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3 style="margin-bottom: 6px;">Personalizar exibição na TV</h3>
+            <p style="margin: 0 0 18px; font-size: 0.86rem; color: var(--ink-muted);">
+              Qualquer alteração salva aqui atualiza automaticamente a TV do salão em poucos segundos.
+            </p>
+            <form id="tv-settings-form" class="form-grid">
+              <div class="form-field">
+                <label for="tv-cfg-theme">Estilo visual da TV</label>
+                <select id="tv-cfg-theme" class="input">
+                  <option value="light">Claro Elegante (Linho & Dourado)</option>
+                  <option value="dark">Escuro Cinema (Espresso & Champagne)</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="tv-cfg-density">Capacidade por tela</label>
+                <select id="tv-cfg-density" class="input">
+                  <option value="compact">Alta capacidade (até 24 clientes por tela)</option>
+                  <option value="comfortable">Confortável (até 12 clientes, letras maiores)</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="tv-cfg-scope">Período exibido</label>
+                <select id="tv-cfg-scope" class="input">
+                  <option value="upcoming">Hoje e próximos agendamentos</option>
+                  <option value="today">Somente agendamentos de hoje</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="tv-cfg-rotate">Troca automática de página (segundos)</label>
+                <input id="tv-cfg-rotate" type="number" min="5" max="60" value="12" class="input" />
+              </div>
+              <div class="form-field full">
+                <label for="tv-cfg-message">Mensagem no rodapé da TV (boas-vindas, Wi-Fi, Instagram)</label>
+                <input id="tv-cfg-message" type="text" class="input" placeholder="Ex.: Bem-vinda ao Salão da Josy · Wi-Fi: SalaoDaJosy" />
+              </div>
+              <div class="form-field full">
+                <label style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
+                  <input id="tv-cfg-show-pending" type="checkbox" checked style="accent-color: var(--accent); width: 18px; height: 18px;" />
+                  <span>Exibir também agendamentos "Aguardando liberação" na TV</span>
+                </label>
+              </div>
+              <div class="form-field full">
+                <button type="submit" class="btn btn-primary btn-sm" style="width: fit-content;">
+                  Salvar configurações da TV
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       </section>
 
       <!-- TAB: SERVICES -->
@@ -398,6 +490,7 @@
           <select id="e-status" class="input">
             <option value="pending">Aguardando liberação</option>
             <option value="confirmed">Liberado / Confirmado</option>
+            <option value="in_progress">Em atendimento</option>
             <option value="completed">Concluído</option>
             <option value="rejected">Recusado</option>
             <option value="cancelled">Cancelado</option>

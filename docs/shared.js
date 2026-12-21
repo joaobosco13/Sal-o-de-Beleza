@@ -6,6 +6,7 @@ window.JosyUtils = (() => {
   const STATUS_META = {
     pending: { label: 'Aguardando liberação', badgeClass: 'badge-pending' },
     confirmed: { label: 'Liberado / Confirmado', badgeClass: 'badge-confirmed' },
+    in_progress: { label: 'Em atendimento', badgeClass: 'badge-in-progress' },
     completed: { label: 'Concluído', badgeClass: 'badge-completed' },
     rejected: { label: 'Recusado', badgeClass: 'badge-rejected' },
     cancelled: { label: 'Cancelado', badgeClass: 'badge-cancelled' }

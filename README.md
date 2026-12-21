@@ -5,6 +5,7 @@ Aplicação web completa para o **Salão da Josy**, com página institucional, a
 ## Acesso Online (GitHub Pages)
 - **Página das Clientes:** https://joaobosco13.github.io/Sal-o-de-Beleza/
 - **Painel da Josy:** https://joaobosco13.github.io/Sal-o-de-Beleza/admin.html
+- **Painel para TV (Sala de Espera):** https://joaobosco13.github.io/Sal-o-de-Beleza/tv.html
 - **Credenciais iniciais:** `josy@salaodajosy.com` / `josy2026`
 
 > **Nota:** No GitHub Pages (hospedagem estática), a aplicação ativa automaticamente o modo demonstração com persistência no navegador (`localStorage`). Para sincronização real entre dispositivos diferentes (clientes e Josy), execute o servidor Node.js + SQLite abaixo em uma hospedagem com backend.

@@ -76,13 +76,13 @@ function getAvailableSlots(dateStr, durationMinutes = 30, options = {}) {
     ? db
         .prepare(
           `SELECT id, start_time, end_time FROM appointments
-           WHERE date = ? AND status IN ('pending', 'confirmed') AND id != ?`
+           WHERE date = ? AND status IN ('pending', 'confirmed', 'in_progress') AND id != ?`
         )
         .all(dateStr, excludeAppointmentId)
     : db
         .prepare(
           `SELECT id, start_time, end_time FROM appointments
-           WHERE date = ? AND status IN ('pending', 'confirmed')`
+           WHERE date = ? AND status IN ('pending', 'confirmed', 'in_progress')`
         )
         .all(dateStr);
 

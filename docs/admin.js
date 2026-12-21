@@ -47,6 +47,7 @@
 
     if (tabName === 'overview') loadOverview();
     if (tabName === 'appointments') loadAppointments();
+    if (tabName === 'tv') loadTvTab();
     if (tabName === 'services') loadServices();
     if (tabName === 'schedule') loadSchedule();
     if (tabName === 'settings') loadSettings();
@@ -125,7 +126,15 @@
           }
           ${
             a.status === 'confirmed'
-              ? `<button type="button" class="btn btn-dark btn-xs" data-action="complete" data-id="${a.id}">Marcar concluído</button>`
+              ? `
+                <button type="button" class="btn btn-primary btn-xs" data-action="start_service" data-id="${a.id}">▶ Chamar / Em atendimento</button>
+                <button type="button" class="btn btn-dark btn-xs" data-action="complete" data-id="${a.id}">Marcar concluído</button>
+              `
+              : ''
+          }
+          ${
+            a.status === 'in_progress'
+              ? `<button type="button" class="btn btn-dark btn-xs" data-action="complete" data-id="${a.id}">✓ Finalizar atendimento</button>`
               : ''
           }
           <button type="button" class="btn btn-outline btn-xs" data-action="edit" data-id="${a.id}">
@@ -154,6 +163,8 @@
 
         if (action === 'approve') {
           await quickUpdateAppointment(id, { status: 'confirmed' }, 'Agendamento liberado e confirmado!');
+        } else if (action === 'start_service') {
+          await quickUpdateAppointment(id, { status: 'in_progress' }, `${appt.client_name} chamada para atendimento (destaque na TV)!`);
         } else if (action === 'complete') {
           await quickUpdateAppointment(id, { status: 'completed' }, 'Atendimento marcado como concluído!');
         } else if (action === 'reject') {
@@ -760,6 +771,45 @@
       }
     });
 
+    // Painel TV controls
+    document.getElementById('refresh-tv-preview-btn').addEventListener('click', () => {
+      refreshTvPreview();
+      showToast('Prévia da TV atualizada!');
+    });
+
+    document.getElementById('copy-tv-link-btn').addEventListener('click', async () => {
+      const tvUrl = new URL('./tv.html', window.location.href).href;
+      try {
+        await navigator.clipboard.writeText(tvUrl);
+        showToast('Link do Painel TV copiado! Cole no navegador da TV.');
+      } catch {
+        showToast(`Link da TV: ${tvUrl}`);
+      }
+    });
+
+    document.getElementById('tv-settings-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/api/admin/settings', {
+          method: 'PUT',
+          body: JSON.stringify({
+            tv_theme: document.getElementById('tv-cfg-theme').value,
+            tv_density: document.getElementById('tv-cfg-density').value,
+            tv_scope: document.getElementById('tv-cfg-scope').value,
+            tv_rotate_seconds: String(
+              Math.max(5, Math.min(60, Number(document.getElementById('tv-cfg-rotate').value) || 12))
+            ),
+            tv_message: document.getElementById('tv-cfg-message').value.trim(),
+            tv_show_pending: document.getElementById('tv-cfg-show-pending').checked ? 'true' : 'false'
+          })
+        });
+        showToast('Configurações do Painel TV salvas!');
+        refreshTvPreview();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
     // Password change
     document.getElementById('password-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -789,6 +839,30 @@
       // Not authenticated
     }
     showLogin();
+  }
+
+  function refreshTvPreview() {
+    const iframe = document.getElementById('tv-preview-iframe');
+    if (iframe) {
+      iframe.src = `./tv.html?preview=1&t=${Date.now()}`;
+    }
+  }
+
+  async function loadTvTab() {
+    try {
+      const { settings } = await api('/api/admin/settings');
+      state.settings = settings;
+      document.getElementById('tv-cfg-theme').value = settings.tv_theme || 'light';
+      document.getElementById('tv-cfg-density').value = settings.tv_density || 'compact';
+      document.getElementById('tv-cfg-scope').value = settings.tv_scope || 'upcoming';
+      document.getElementById('tv-cfg-rotate').value = settings.tv_rotate_seconds || '12';
+      document.getElementById('tv-cfg-message').value = settings.tv_message || '';
+      document.getElementById('tv-cfg-show-pending').checked = settings.tv_show_pending !== 'false';
+      refreshTvPreview();
+    } catch (err) {
+      if (err.status === 401) showLogin();
+      else showToast(err.message, 'error');
+    }
   }
 
   document.addEventListener('DOMContentLoaded', init);

@@ -153,7 +153,14 @@ function seedDefaults() {
     require_approval: 'true',
     slot_interval_minutes: '30',
     cancellation_policy:
-      'Caso precise reagendar ou cancelar, avise com pelo menos 4 horas de antecedência para liberarmos o horário.'
+      'Caso precise reagendar ou cancelar, avise com pelo menos 4 horas de antecedência para liberarmos o horário.',
+    tv_theme: 'light',
+    tv_density: 'compact',
+    tv_scope: 'upcoming',
+    tv_show_pending: 'true',
+    tv_rotate_seconds: '12',
+    tv_message:
+      'Bem-vinda ao Salão da Josy · Fique à vontade para tomar um café enquanto aguarda · Wi-Fi: SalaoDaJosy · Instagram: @salaodajosy'
   };
 
   const insertSetting = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
@@ -237,6 +244,20 @@ function seedDefaults() {
 
     const seedAppts = [
       {
+        code: 'JOSY-4102',
+        client_name: 'Renata Oliveira',
+        client_phone: '(11) 98421-9011',
+        client_email: '',
+        date: day1,
+        start_time: '09:00',
+        end_time: '10:00',
+        status: 'in_progress',
+        client_notes: 'Corte repicado leve.',
+        admin_notes: 'Na cadeira agora.',
+        source: 'online',
+        services: [byName('Corte Feminino')]
+      },
+      {
         code: 'JOSY-4821',
         client_name: 'Camila Ferreira',
         client_phone: '(11) 98765-4321',
@@ -249,6 +270,20 @@ function seedDefaults() {
         admin_notes: '',
         source: 'online',
         services: [byName('Corte + Hidratação')]
+      },
+      {
+        code: 'JOSY-4915',
+        client_name: 'Aline Costa',
+        client_phone: '(11) 98332-4410',
+        client_email: '',
+        date: day1,
+        start_time: '17:30',
+        end_time: '18:30',
+        status: 'confirmed',
+        client_notes: '',
+        admin_notes: '',
+        source: 'online',
+        services: [byName('Hidratação')]
       },
       {
         code: 'JOSY-5194',

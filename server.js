@@ -100,6 +100,8 @@ function serveStatic(req, res, pathname) {
     filePath = path.join(PUBLIC_DIR, 'index.html');
   } else if (pathname === '/admin' || pathname === '/admin/' || pathname === '/admin.html') {
     filePath = path.join(PUBLIC_DIR, 'admin.html');
+  } else if (pathname === '/tv' || pathname === '/tv/' || pathname === '/tv.html') {
+    filePath = path.join(PUBLIC_DIR, 'tv.html');
   } else {
     const safeRel = path.normalize(pathname).replace(/^(\.\.[/\\])+/, '');
     filePath = path.join(PUBLIC_DIR, safeRel);
@@ -142,6 +144,85 @@ async function handleApi(req, res, urlObj) {
       .prepare('SELECT * FROM business_hours ORDER BY day_of_week ASC')
       .all();
     return sendJson(res, 200, { settings, services, businessHours });
+  }
+
+  if (method === 'GET' && pathname === '/api/public/tv') {
+    const settings = getSettingsMap();
+    const { todayStr } = getBrazilNowInfo();
+    const dateParam = searchParams.get('date') || '';
+    const scope = searchParams.get('scope') || settings.tv_scope || 'upcoming';
+    const showPending = (searchParams.get('show_pending') || settings.tv_show_pending) !== 'false';
+
+    const statuses = showPending
+      ? ['in_progress', 'confirmed', 'pending', 'completed']
+      : ['in_progress', 'confirmed', 'completed'];
+    const ph = statuses.map(() => '?').join(',');
+
+    let rows;
+    if (dateParam && isValidDateStr(dateParam)) {
+      rows = db
+        .prepare(
+          `SELECT * FROM appointments
+           WHERE date = ? AND status IN (${ph})
+           ORDER BY
+             CASE status WHEN 'in_progress' THEN 0 WHEN 'confirmed' THEN 1 WHEN 'pending' THEN 2 ELSE 3 END,
+             date ASC, start_time ASC
+           LIMIT 80`
+        )
+        .all(dateParam, ...statuses);
+    } else if (scope === 'today') {
+      rows = db
+        .prepare(
+          `SELECT * FROM appointments
+           WHERE date = ? AND status IN (${ph})
+           ORDER BY
+             CASE status WHEN 'in_progress' THEN 0 WHEN 'confirmed' THEN 1 WHEN 'pending' THEN 2 ELSE 3 END,
+             start_time ASC
+           LIMIT 80`
+        )
+        .all(todayStr, ...statuses);
+    } else {
+      rows = db
+        .prepare(
+          `SELECT * FROM appointments
+           WHERE date >= ? AND status IN (${ph})
+           ORDER BY
+             CASE status WHEN 'in_progress' THEN 0 WHEN 'confirmed' THEN 1 WHEN 'pending' THEN 2 ELSE 3 END,
+             date ASC, start_time ASC
+           LIMIT 80`
+        )
+        .all(todayStr, ...statuses);
+    }
+
+    const hydrated = hydrateAppointments(rows).map((a) => ({
+      id: a.id,
+      code: a.code,
+      client_name: a.client_name,
+      date: a.date,
+      start_time: a.start_time,
+      end_time: a.end_time,
+      total_duration_minutes: a.total_duration_minutes,
+      status: a.status,
+      services: a.services.map((s) => s.service_name)
+    }));
+
+    return sendJson(res, 200, {
+      today: todayStr,
+      salon: {
+        name: settings.salon_name || 'Salão da Josy',
+        instagram: settings.salon_instagram || '',
+        phone: settings.salon_phone || ''
+      },
+      tv: {
+        theme: settings.tv_theme || 'light',
+        density: settings.tv_density || 'compact',
+        scope,
+        show_pending: showPending,
+        rotate_seconds: Math.max(5, Number(settings.tv_rotate_seconds) || 12),
+        message: settings.tv_message || ''
+      },
+      appointments: hydrated
+    });
   }
 
   if (method === 'GET' && pathname === '/api/public/calendar') {
@@ -373,10 +454,10 @@ async function handleApi(req, res, urlObj) {
         .prepare("SELECT COUNT(*) AS c FROM appointments WHERE status = 'pending'")
         .get().c;
       const confirmedTodayCount = db
-        .prepare("SELECT COUNT(*) AS c FROM appointments WHERE date = ? AND status = 'confirmed'")
+        .prepare("SELECT COUNT(*) AS c FROM appointments WHERE date = ? AND status IN ('confirmed', 'in_progress')")
         .get(todayStr).c;
       const upcomingConfirmedCount = db
-        .prepare("SELECT COUNT(*) AS c FROM appointments WHERE date >= ? AND status = 'confirmed'")
+        .prepare("SELECT COUNT(*) AS c FROM appointments WHERE date >= ? AND status IN ('confirmed', 'in_progress')")
         .get(todayStr).c;
       const completedMonthCount = db
         .prepare("SELECT COUNT(*) AS c FROM appointments WHERE date LIKE ? AND status = 'completed'")
@@ -385,7 +466,7 @@ async function handleApi(req, res, urlObj) {
         .prepare(
           `SELECT COALESCE(SUM(total_price_cents), 0) AS total
            FROM appointments
-           WHERE date LIKE ? AND status IN ('confirmed', 'completed')`
+           WHERE date LIKE ? AND status IN ('confirmed', 'in_progress', 'completed')`
         )
         .get(`${monthPrefix}%`).total;
 
@@ -403,8 +484,8 @@ async function handleApi(req, res, urlObj) {
         db
           .prepare(
             `SELECT * FROM appointments
-             WHERE status = 'confirmed' AND date >= ?
-             ORDER BY date ASC, start_time ASC LIMIT 5`
+             WHERE status IN ('in_progress', 'confirmed') AND date >= ?
+             ORDER BY CASE status WHEN 'in_progress' THEN 0 ELSE 1 END, date ASC, start_time ASC LIMIT 6`
           )
           .all(todayStr)
       );
@@ -554,7 +635,7 @@ async function handleApi(req, res, urlObj) {
 
       if (method === 'PATCH') {
         const body = await readJsonBody(req);
-        const allowedStatuses = ['pending', 'confirmed', 'completed', 'rejected', 'cancelled'];
+        const allowedStatuses = ['pending', 'confirmed', 'in_progress', 'completed', 'rejected', 'cancelled'];
         const nextStatus =
           body.status && allowedStatuses.includes(body.status) ? body.status : existing.status;
         const nextDate = body.date && isValidDateStr(body.date) ? body.date : existing.date;
@@ -570,8 +651,8 @@ async function handleApi(req, res, urlObj) {
 
         const scheduleChanged = nextDate !== existing.date || nextStart !== existing.start_time;
         const reactivating =
-          !['pending', 'confirmed'].includes(existing.status) &&
-          ['pending', 'confirmed'].includes(nextStatus);
+          !['pending', 'confirmed', 'in_progress'].includes(existing.status) &&
+          ['pending', 'confirmed', 'in_progress'].includes(nextStatus);
 
         if ((scheduleChanged || reactivating) && !body.force) {
           const avail = getAvailableSlots(nextDate, existing.total_duration_minutes, {
@@ -766,7 +847,13 @@ async function handleApi(req, res, urlObj) {
         'salon_address',
         'salon_bio',
         'require_approval',
-        'cancellation_policy'
+        'cancellation_policy',
+        'tv_theme',
+        'tv_density',
+        'tv_scope',
+        'tv_show_pending',
+        'tv_rotate_seconds',
+        'tv_message'
       ];
       const stmt = db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)');
       for (const k of allowedKeys) {

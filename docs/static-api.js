@@ -78,7 +78,14 @@ window.JosyStaticApi = (() => {
         require_approval: 'true',
         slot_interval_minutes: '30',
         cancellation_policy:
-          'Caso precise reagendar ou cancelar, avise com pelo menos 4 horas de antecedência para liberarmos o horário.'
+          'Caso precise reagendar ou cancelar, avise com pelo menos 4 horas de antecedência para liberarmos o horário.',
+        tv_theme: 'light',
+        tv_density: 'compact',
+        tv_scope: 'upcoming',
+        tv_show_pending: 'true',
+        tv_rotate_seconds: '12',
+        tv_message:
+          'Bem-vinda ao Salão da Josy · Fique à vontade para tomar um café enquanto aguarda · Wi-Fi: SalaoDaJosy · Instagram: @salaodajosy'
       },
       businessHours: [
         { day_of_week: 0, is_open: 0, open_time: '09:00', close_time: '17:00', break_start: null, break_end: null },
@@ -91,8 +98,14 @@ window.JosyStaticApi = (() => {
       ],
       services,
       blocks: [],
-      nextId: 200,
+      nextId: 220,
       appointments: [
+        {
+          id: 100, code: 'JOSY-4102', client_name: 'Renata Oliveira', client_phone: '(11) 98421-9011', client_phone_digits: '11984219011', client_email: '',
+          date: d1, start_time: '09:00', end_time: '10:00', total_duration_minutes: 60, total_price_cents: 9500,
+          status: 'in_progress', client_notes: 'Corte repicado leve.', admin_notes: 'Na cadeira agora.', source: 'online',
+          services: [{ service_id: 1, service_name: 'Corte Feminino + Finalização', duration_minutes: 60, price_cents: 9500 }]
+        },
         {
           id: 101, code: 'JOSY-4821', client_name: 'Camila Ferreira', client_phone: '(11) 98765-4321', client_phone_digits: '11987654321', client_email: 'camila.f@email.com',
           date: d1, start_time: '10:00', end_time: '11:30', total_duration_minutes: 90, total_price_cents: 15500,
@@ -115,10 +128,28 @@ window.JosyStaticApi = (() => {
           ]
         },
         {
+          id: 107, code: 'JOSY-4915', client_name: 'Aline Costa', client_phone: '(11) 98332-4410', client_phone_digits: '11983324410', client_email: '',
+          date: d1, start_time: '17:30', end_time: '18:30', total_duration_minutes: 60, total_price_cents: 11000,
+          status: 'confirmed', client_notes: '', admin_notes: '', source: 'online',
+          services: [{ service_id: 4, service_name: 'Hidratação & Nutrição Profunda', duration_minutes: 60, price_cents: 11000 }]
+        },
+        {
           id: 104, code: 'JOSY-6023', client_name: 'Juliana Rocha', client_phone: '(11) 98204-1190', client_phone_digits: '11982041190', client_email: '',
           date: d2, start_time: '09:30', end_time: '11:30', total_duration_minutes: 120, total_price_cents: 19500,
           status: 'confirmed', client_notes: '', admin_notes: 'Tonalizante 7.1 reservado.', source: 'manual',
           services: [{ service_id: 6, service_name: 'Retoque de Raiz + Escova', duration_minutes: 120, price_cents: 19500 }]
+        },
+        {
+          id: 108, code: 'JOSY-6118', client_name: 'Larissa Gomes', client_phone: '(11) 99714-2289', client_phone_digits: '11997142289', client_email: '',
+          date: d2, start_time: '13:30', end_time: '14:15', total_duration_minutes: 45, total_price_cents: 6200,
+          status: 'confirmed', client_notes: '', admin_notes: '', source: 'online',
+          services: [{ service_id: 12, service_name: 'Design com Henna', duration_minutes: 45, price_cents: 6200 }]
+        },
+        {
+          id: 109, code: 'JOSY-6204', client_name: 'Vanessa Ribeiro', client_phone: '(11) 99201-6640', client_phone_digits: '11992016640', client_email: '',
+          date: d2, start_time: '15:00', end_time: '16:15', total_duration_minutes: 75, total_price_cents: 14500,
+          status: 'confirmed', client_notes: '', admin_notes: '', source: 'online',
+          services: [{ service_id: 5, service_name: 'Reconstrução Capilar', duration_minutes: 75, price_cents: 14500 }]
         },
         {
           id: 105, code: 'JOSY-2910', client_name: 'Patrícia Mendes', client_phone: '(11) 99540-7721', client_phone_digits: '11995407721', client_email: '',
@@ -205,7 +236,7 @@ window.JosyStaticApi = (() => {
     const bEnd = timeToMinutes(h.break_end);
 
     const occupied = db.appointments
-      .filter((a) => a.date === dateStr && (a.status === 'pending' || a.status === 'confirmed') && a.id !== excludeId)
+      .filter((a) => a.date === dateStr && (a.status === 'pending' || a.status === 'confirmed' || a.status === 'in_progress') && a.id !== excludeId)
       .map((a) => ({ s: timeToMinutes(a.start_time), e: timeToMinutes(a.end_time) }));
 
     const partials = blocks
@@ -242,6 +273,56 @@ window.JosyStaticApi = (() => {
         settings: { ...db.settings },
         services: db.services.filter((s) => s.active).sort((a, b) => a.sort_order - b.sort_order),
         businessHours: [...db.businessHours]
+      };
+    }
+
+    if (method === 'GET' && pathname === '/api/public/tv') {
+      const today = getBrazilTodayOffset(0);
+      const dateParam = sp.get('date') || '';
+      const scope = sp.get('scope') || db.settings.tv_scope || 'upcoming';
+      const showPending = (sp.get('show_pending') || db.settings.tv_show_pending) !== 'false';
+      const allowed = showPending
+        ? ['in_progress', 'confirmed', 'pending', 'completed']
+        : ['in_progress', 'confirmed', 'completed'];
+      const order = { in_progress: 0, confirmed: 1, pending: 2, completed: 3 };
+
+      const list = db.appointments
+        .filter((a) => {
+          if (!allowed.includes(a.status)) return false;
+          if (dateParam) return a.date === dateParam;
+          if (scope === 'today') return a.date === today;
+          return a.date >= today;
+        })
+        .sort((a, b) => (order[a.status] - order[b.status]) || (a.date + a.start_time).localeCompare(b.date + b.start_time))
+        .slice(0, 80)
+        .map((a) => ({
+          id: a.id,
+          code: a.code,
+          client_name: a.client_name,
+          date: a.date,
+          start_time: a.start_time,
+          end_time: a.end_time,
+          total_duration_minutes: a.total_duration_minutes,
+          status: a.status,
+          services: (a.services || []).map((s) => s.service_name || s)
+        }));
+
+      return {
+        today,
+        salon: {
+          name: db.settings.salon_name || 'Salão da Josy',
+          instagram: db.settings.salon_instagram || '',
+          phone: db.settings.salon_phone || ''
+        },
+        tv: {
+          theme: db.settings.tv_theme || 'light',
+          density: db.settings.tv_density || 'compact',
+          scope,
+          show_pending: showPending,
+          rotate_seconds: Math.max(5, Number(db.settings.tv_rotate_seconds) || 12),
+          message: db.settings.tv_message || ''
+        },
+        appointments: list
       };
     }
 

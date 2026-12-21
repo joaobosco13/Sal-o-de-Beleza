@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Salão da Josy — Painel TV (Agenda de Atendimentos)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./tv.css" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+</head>
+<body class="theme-light density-compact">
+  <div class="tv-shell">
+    <!-- Top Header -->
+    <header class="tv-header">
+      <div class="tv-brand">
+        <h1 id="tv-salon-name">Salão da Josy</h1>
+        <span class="tv-brand-sub" id="tv-scope-label">Agenda de Atendimentos</span>
+      </div>
+
+      <div class="tv-header-center" id="tv-stats"></div>
+
+      <div class="tv-clock-wrap">
+        <div class="tv-controls" id="tv-controls">
+          <button type="button" class="tv-ctrl-btn" id="tv-theme-toggle" title="Alternar tema claro/escuro">Tema</button>
+          <button type="button" class="tv-ctrl-btn" id="tv-density-toggle" title="Alternar densidade">Densidade</button>
+          <button type="button" class="tv-ctrl-btn" id="tv-fullscreen-btn" title="Modo tela cheia (F11)">⛶ Tela cheia</button>
+        </div>
+        <div>
+          <div class="tv-clock" id="tv-clock">--:--</div>
+          <div class="tv-date" id="tv-date">Carregando...</div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Spotlight (Now Serving / Next Up) -->
+    <section class="tv-spotlight" id="tv-spotlight" aria-label="Atendimento em destaque"></section>
+
+    <!-- Multi-column Client Board -->
+    <main class="tv-board-wrap" aria-label="Lista de agendamentos">
+      <div class="tv-grid" id="tv-grid"></div>
+      <div class="tv-empty" id="tv-empty" style="display: none;">
+        <div>
+          <h2>Agenda tranquila por enquanto</h2>
+          <p>Assim que novos agendamentos forem confirmados pela Josy, eles aparecerão aqui automaticamente.</p>
+        </div>
+      </div>
+    </main>
+
+    <!-- Ambient Footer -->
+    <footer class="tv-footer">
+      <div class="tv-message" id="tv-message">Bem-vinda ao Salão da Josy</div>
+      <div class="tv-pager">
+        <div class="tv-dots" id="tv-dots"></div>
+        <span id="tv-page-label">Página 1 de 1</span>
+      </div>
+    </footer>
+  </div>
+
+  <div class="tv-progress-bar" id="tv-progress"></div>
+
+  <script src="./static-api.js"></script>
+  <script src="./shared.js"></script>
+  <script src="./tv.js"></script>
+</body>
+</html>
