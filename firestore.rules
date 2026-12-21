@@ -8,12 +8,14 @@ rules_version = '2';
 // - Collection business_hours (ID: '0'..'6') -> weekly schedule (day_of_week, is_open, open_time, close_time, break_start, break_end). Accessed via backend API only.
 // - Collection blocked_slots (ID: string) -> blocked dates/times (date, all_day, start_time, end_time, reason). Accessed via backend API only.
 // - Collection appointments (ID: string) -> private client booking (code, ownerId, ownerEmail, client_name, client_phone, client_phone_digits, client_email, date, start_time, end_time, total_duration_minutes, total_price_cents, status, client_notes, admin_notes, source, services, created_at, updated_at). Written only by verified backend Admin SDK; readable only by owner (ownerId == request.auth.uid) or bootstrapped admin.
+// - Collection clients (ID: Firebase Auth UID) -> private registered client profile (uid, name, email, photo_url, phone, phone_digits, birth_date, birth_month, birth_day, appointments_count, last_appointment_date, created_at, updated_at). Written only by verified backend Admin SDK; readable only by owner (uid == request.auth.uid) or bootstrapped admin.
 // - Collection tv_entries (ID: matches appointment ID) -> sanitized public waiting-room projection (code, client_name, date, start_time, end_time, total_duration_minutes, status, services) with zero PII (no phone, email, price, or notes). Read by waiting-room TV display; written only by verified backend Admin SDK.
 //
 // Access Matrix:
 // - /settings/public -> get: public (salon info & TV display settings); list/create/update/delete: server-only (denied to clients).
 // - /tv_entries/{entryId} -> get/list: public (sanitized zero-PII waiting-room TV display explicitly requested for presencial clients); create/update/delete: server-only (denied to clients).
 // - /appointments/{appointmentId} -> get/list: owner (resource.data.ownerId == request.auth.uid) or bootstrapped admin; create/update/delete: server-only via verified Firebase ID token in server.js (denied to direct client writes).
+// - /clients/{uid} -> get: owner (uid == request.auth.uid) or bootstrapped admin; list: bootstrapped admin only; create/update/delete: server-only via verified Firebase ID token in server.js (denied to direct client writes).
 // - /admins/{uid} -> get: owner (uid == request.auth.uid) or admin; list/create/update/delete: denied to clients.
 // - /private_config/{docId}, /services/{serviceId}, /business_hours/{dayId}, /blocked_slots/{blockId} -> read/write: server-only (denied to all clients).
 
@@ -49,6 +51,13 @@ service cloud.firestore {
     match /appointments/{appointmentId} {
       allow get, list: if isAuthenticated()
         && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    // Private client profiles (phone, birth date): readable by owner or bootstrapped admin only; server-written
+    match /clients/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
       allow create, update, delete: if false;
     }
 

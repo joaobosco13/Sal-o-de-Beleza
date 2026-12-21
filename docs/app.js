@@ -406,44 +406,132 @@
     if (box) box.classList.remove('hidden');
   }
 
+  function applyClientProfileToForm() {
+    const p = state.clientProfile;
+    const nameInput = document.getElementById('client-name');
+    const phoneInput = document.getElementById('client-phone');
+    const birthInput = document.getElementById('client-birth-date');
+    const emailInput = document.getElementById('client-email');
+
+    if (nameInput && !nameInput.value) {
+      nameInput.value = p?.name || state.user?.displayName || '';
+    }
+    if (phoneInput && !phoneInput.value && p?.phone) {
+      phoneInput.value = maskPhone(p.phone);
+    }
+    if (birthInput && !birthInput.value && p?.birth_date) {
+      birthInput.value = p.birth_date;
+    }
+    if (emailInput && !emailInput.value) {
+      emailInput.value = p?.email || state.user?.email || '';
+    }
+  }
+
+  function openProfileModal(isEditing = false) {
+    const errBox = document.getElementById('profile-modal-error');
+    errBox.classList.add('hidden');
+    document.getElementById('profile-modal-title').textContent = isEditing
+      ? 'Meu cadastro'
+      : 'Complete seu cadastro';
+    document.getElementById('p-name').value =
+      state.clientProfile?.name || state.user?.displayName || '';
+    document.getElementById('p-phone').value = maskPhone(state.clientProfile?.phone || '');
+    document.getElementById('p-birth-date').value = state.clientProfile?.birth_date || '';
+    document.getElementById('profile-modal').classList.remove('hidden');
+  }
+
+  function closeProfileModal() {
+    document.getElementById('profile-modal').classList.add('hidden');
+  }
+
+  async function loadClientProfile(autoPromptIfIncomplete = false) {
+    if (!state.user) {
+      state.clientProfile = null;
+      return;
+    }
+    try {
+      const data = await api('/api/clients/me');
+      state.clientProfile = data.client || null;
+      applyClientProfileToForm();
+      renderClientAuthUI();
+      if (autoPromptIfIncomplete && data.needs_profile) {
+        openProfileModal(false);
+      }
+    } catch (err) {
+      console.error('Erro ao carregar perfil da cliente:', err);
+    }
+  }
+
+  async function triggerGoogleSignIn(promptProfile = true) {
+    try {
+      const res = await fb.signInWithGoogle();
+      if (res?.redirected) return false;
+      state.promptProfileAfterLogin = promptProfile;
+      return true;
+    } catch (err) {
+      showToast(err.message, 'error');
+      if (err.needsStandaloneBrowser) showStandaloneFallback(err.standaloneUrl);
+      return false;
+    }
+  }
+
   function renderClientAuthUI() {
+    const headerBtn = document.getElementById('header-client-auth-btn');
     const banner = document.getElementById('client-auth-banner');
+    const quickBox = document.getElementById('client-quick-signin-box');
     const authActions = document.getElementById('my-appts-auth-actions');
     const subtitle = document.getElementById('my-appts-subtitle');
     const resultsBox = document.getElementById('lookup-results');
-    const nameInput = document.getElementById('client-name');
-    const emailInput = document.getElementById('client-email');
 
     if (state.user) {
+      const displayName = state.clientProfile?.name || state.user.displayName || state.user.email;
+      const firstName = String(displayName).split(' ')[0];
+      if (headerBtn) {
+        headerBtn.textContent = `Olá, ${firstName}`;
+      }
+      if (quickBox) quickBox.classList.add('hidden');
+
       banner.classList.remove('hidden');
-      banner.innerHTML = `Conectada como <strong>${escapeHtml(state.user.displayName || state.user.email)}</strong> (${escapeHtml(state.user.email)}).`;
-      if (nameInput && !nameInput.value && state.user.displayName) {
-        nameInput.value = state.user.displayName;
-      }
-      if (emailInput && !emailInput.value && state.user.email) {
-        emailInput.value = state.user.email;
-      }
+      const hasProfile = Boolean(state.clientProfile?.phone && state.clientProfile?.birth_date);
+      banner.innerHTML = `
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;">
+          <span>Conectada como <strong>${escapeHtml(displayName)}</strong> (${escapeHtml(state.user.email)}).</span>
+          <button type="button" class="btn btn-soft btn-xs" id="banner-edit-profile-btn">
+            ${hasProfile ? 'Editar cadastro' : 'Completar cadastro'}
+          </button>
+        </div>`;
+      document.getElementById('banner-edit-profile-btn')?.addEventListener('click', () => {
+        openProfileModal(hasProfile);
+      });
+
+      applyClientProfileToForm();
+
       subtitle.textContent = `Acompanhamento em tempo real da conta ${state.user.email}.`;
-      authActions.innerHTML = `<button type="button" class="btn btn-outline btn-xs" id="client-signout-btn">Trocar conta</button>`;
+      authActions.innerHTML = `
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-soft btn-xs" id="client-profile-btn">Meu cadastro</button>
+          <button type="button" class="btn btn-outline btn-xs" id="client-signout-btn">Sair</button>
+        </div>`;
+      document.getElementById('client-profile-btn').addEventListener('click', () => {
+        openProfileModal(true);
+      });
       document.getElementById('client-signout-btn').addEventListener('click', async () => {
         await fb.signOutUser();
+        state.clientProfile = null;
         showToast('Você saiu da sua conta.');
       });
     } else {
+      if (headerBtn) headerBtn.textContent = 'Entrar com Google';
+      if (quickBox) quickBox.classList.remove('hidden');
       banner.classList.add('hidden');
       subtitle.textContent =
-        'Entre com sua conta Google para acompanhar em tempo real quando a Josy liberar ou chamar o seu horário.';
+        'Entre com sua conta Google para criar seu cadastro e acompanhar em tempo real quando a Josy liberar ou chamar o seu horário.';
       authActions.innerHTML = `<button type="button" class="btn btn-dark btn-sm" id="client-signin-btn">Entrar com Google</button>`;
-      document.getElementById('client-signin-btn').addEventListener('click', async () => {
-        try {
-          await fb.signInWithGoogle();
-        } catch (err) {
-          showToast(err.message, 'error');
-          if (err.needsStandaloneBrowser) showStandaloneFallback(err.standaloneUrl);
-        }
+      document.getElementById('client-signin-btn').addEventListener('click', () => {
+        triggerGoogleSignIn(true);
       });
       resultsBox.innerHTML =
-        '<div class="empty-state">Faça login com o Google acima para visualizar e gerenciar seus agendamentos em tempo real.</div>';
+        '<div class="empty-state">Faça login com o Google acima para visualizar seus agendamentos e manter seu cadastro atualizado.</div>';
     }
   }
 
@@ -598,6 +686,7 @@
 
     const clientName = document.getElementById('client-name').value.trim();
     const clientPhone = document.getElementById('client-phone').value.trim();
+    const clientBirthDate = document.getElementById('client-birth-date').value.trim();
     const clientEmail = document.getElementById('client-email').value.trim();
     const clientNotes = document.getElementById('client-notes').value.trim();
 
@@ -608,6 +697,11 @@
     }
     if (clientPhone.replace(/\D/g, '').length < 10) {
       errBox.textContent = 'Informe um número de WhatsApp/telefone válido com DDD.';
+      errBox.classList.remove('hidden');
+      return;
+    }
+    if (!clientBirthDate) {
+      errBox.textContent = 'Informe sua data de nascimento para completar seu cadastro.';
       errBox.classList.remove('hidden');
       return;
     }
@@ -624,11 +718,12 @@
       }
 
       btn.textContent = 'Enviando solicitação...';
-      const { appointment } = await api('/api/appointments', {
+      const { appointment, client } = await api('/api/appointments', {
         method: 'POST',
         body: JSON.stringify({
           client_name: clientName,
           client_phone: clientPhone,
+          client_birth_date: clientBirthDate,
           client_email: clientEmail,
           client_notes: clientNotes,
           date: state.selectedDate,
@@ -636,7 +731,8 @@
           service_ids: serviceIds
         })
       });
-      showToast('Solicitação registrada com sucesso!');
+      if (client) state.clientProfile = client;
+      showToast('Cadastro salvo e solicitação enviada!');
       showBookingConfirmation(appointment);
     } catch (err) {
       errBox.textContent = err.message;
@@ -673,6 +769,56 @@
   async function init() {
     document.getElementById('client-phone').addEventListener('input', (e) => {
       e.target.value = maskPhone(e.target.value);
+    });
+    document.getElementById('p-phone').addEventListener('input', (e) => {
+      e.target.value = maskPhone(e.target.value);
+    });
+
+    document.getElementById('header-client-auth-btn')?.addEventListener('click', () => {
+      if (state.user) {
+        openProfileModal(true);
+      } else {
+        triggerGoogleSignIn(true);
+      }
+    });
+
+    document.getElementById('step3-google-btn')?.addEventListener('click', () => {
+      triggerGoogleSignIn(true);
+    });
+
+    document.getElementById('close-profile-modal')?.addEventListener('click', closeProfileModal);
+    document.getElementById('profile-modal-dismiss')?.addEventListener('click', closeProfileModal);
+    document.getElementById('profile-modal-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById('profile-modal-error');
+      errBox.classList.add('hidden');
+      const saveBtn = document.getElementById('profile-modal-save-btn');
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Salvando...';
+
+      try {
+        const { client } = await api('/api/clients/me', {
+          method: 'PUT',
+          body: JSON.stringify({
+            name: document.getElementById('p-name').value.trim(),
+            phone: document.getElementById('p-phone').value.trim(),
+            birth_date: document.getElementById('p-birth-date').value.trim()
+          })
+        });
+        state.clientProfile = client;
+        document.getElementById('client-name').value = client.name;
+        document.getElementById('client-phone').value = maskPhone(client.phone);
+        document.getElementById('client-birth-date').value = client.birth_date;
+        renderClientAuthUI();
+        closeProfileModal();
+        showToast('Cadastro salvo com sucesso!');
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.classList.remove('hidden');
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Salvar cadastro';
+      }
     });
 
     document.getElementById('booking-form').addEventListener('submit', handleBookingSubmit);
@@ -728,7 +874,6 @@
       });
       const bar = document.getElementById('mobile-booking-bar');
       if (bar && getSelectedServices().length > 0) {
-        // Hide floating summary bar while client is already inside the booking form
         bar.classList.toggle('hidden', activeId === 'agendar');
       }
     }
@@ -759,6 +904,10 @@
       }
       renderClientAuthUI();
       if (user) {
+        const shouldPrompt = Boolean(state.promptProfileAfterLogin);
+        state.promptProfileAfterLogin = false;
+        loadClientProfile(shouldPrompt);
+
         state.unsubMine = fb.subscribeMyAppointments(
           user.uid,
           (list) => renderMyAppointments(list),
@@ -768,6 +917,8 @@
             box.classList.remove('hidden');
           }
         );
+      } else {
+        state.clientProfile = null;
       }
     });
 

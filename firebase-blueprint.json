@@ -143,6 +143,27 @@
         "services": { "type": "array", "items": { "type": "string" } }
       },
       "required": ["code", "client_name", "date", "start_time", "end_time", "status", "services"]
+    },
+    "ClientProfile": {
+      "title": "Client Profile",
+      "description": "Registered client record created via Google Sign-In storing WhatsApp phone and birth date for birthday tracking.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "photo_url": { "type": "string", "maxLength": 500 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "phone_digits": { "type": "string", "maxLength": 20 },
+        "birth_date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "birth_month": { "type": "integer" },
+        "birth_day": { "type": "integer" },
+        "appointments_count": { "type": "integer" },
+        "last_appointment_date": { "type": "string", "maxLength": 10 },
+        "created_at": { "type": "string", "maxLength": 40 },
+        "updated_at": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["uid", "name", "email", "phone", "birth_date", "birth_month", "birth_day"]
     }
   },
   "firestore": {
@@ -157,6 +178,10 @@
     "/admins/{uid}": {
       "schema": "AdminUser",
       "description": "Verified administrator profile keyed by Firebase Auth UID"
+    },
+    "/clients/{uid}": {
+      "schema": "ClientProfile",
+      "description": "Private client profile keyed by Firebase Auth UID with phone and birth date"
     },
     "/services/{serviceId}": {
       "schema": "Service",

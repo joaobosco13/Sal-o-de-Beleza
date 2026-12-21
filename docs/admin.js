@@ -24,6 +24,9 @@
     schedule: { hours: [], blocks: [], slot_interval_minutes: 30 },
     settings: {},
     adminEmails: [],
+    clients: [],
+    clientFilter: 'all',
+    clientSearch: '',
     filters: {
       status: 'all',
       date: '',
@@ -49,6 +52,7 @@
 
     if (tabName === 'overview') loadOverview();
     if (tabName === 'appointments') loadAppointments();
+    if (tabName === 'clients') loadClients();
     if (tabName === 'tv') loadTvTab();
     if (tabName === 'services') loadServices();
     if (tabName === 'schedule') loadSchedule();
@@ -57,6 +61,13 @@
 
   function updatePendingBadge(count) {
     const badge = document.getElementById('sidebar-pending-badge');
+    badge.textContent = String(count || 0);
+    badge.classList.toggle('hidden', !count);
+  }
+
+  function updateBirthdayBadge(count) {
+    const badge = document.getElementById('sidebar-birthday-badge');
+    if (!badge) return;
     badge.textContent = String(count || 0);
     badge.classList.toggle('hidden', !count);
   }
@@ -213,6 +224,7 @@
       const data = await api('/api/admin/overview');
       state.overview = data;
       updatePendingBadge(data.stats.pending_count);
+      updateBirthdayBadge(data.stats.birthdays_month_count);
 
       const kpis = document.getElementById('overview-kpis');
       kpis.innerHTML = `
@@ -232,9 +244,9 @@
           <div class="kpi-sub">Confirmados + concluídos</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">Concluídos no mês</div>
-          <div class="kpi-value">${data.stats.completed_month_count}</div>
-          <div class="kpi-sub">Atendimentos finalizados</div>
+          <div class="kpi-label">Aniversariantes (mês)</div>
+          <div class="kpi-value">${data.stats.birthdays_month_count || 0}</div>
+          <div class="kpi-sub">${data.stats.total_clients_count || 0} clientes cadastradas</div>
         </div>
       `;
 
@@ -278,6 +290,137 @@
       }
       box.innerHTML = appointments.map((a) => renderAppointmentCard(a, false)).join('');
       bindAppointmentActions(box, appointments);
+    } catch (err) {
+      if (err.status === 401 || err.status === 403) showLogin(err.message);
+      else showToast(err.message, 'error');
+    }
+  }
+
+  // --- CLIENTS & BIRTHDAYS ---
+  function formatBirthDayMonth(birthDate) {
+    if (!birthDate || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return '—';
+    const [, m, d] = birthDate.split('-');
+    return `${d}/${m}`;
+  }
+
+  function renderClientCard(c) {
+    const firstName = String(c.name || 'Cliente').trim().split(/\s+/)[0];
+    let birthdayBadge = '';
+    if (c.is_birthday_today) {
+      birthdayBadge =
+        '<span class="badge" style="background: #fff1e6; color: #b45309; border: 1px solid rgba(180,83,9,0.28);">🎂 Aniversário hoje!</span>';
+    } else if (c.is_birthday_month) {
+      birthdayBadge = `<span class="badge badge-pending">🎂 Aniversariante (${formatBirthDayMonth(c.birth_date)})</span>`;
+    } else if (c.birth_date && c.days_until_birthday <= 30) {
+      const dayLabel = c.days_until_birthday === 1 ? 'dia' : 'dias';
+      birthdayBadge = `<span class="badge" style="background: var(--bg-soft); color: var(--ink-muted);">🎂 Em ${c.days_until_birthday} ${dayLabel}</span>`;
+    }
+
+    const birthdayMsg = `Olá ${firstName}! Aqui é a Josy do Salão da Josy. Passando para desejar um feliz aniversário cheio de saúde, alegria e beleza! Quando quiser agendar um cuidado especial no salão, é só me chamar.`;
+    const regularMsg = `Olá ${firstName}! Aqui é a Josy do Salão da Josy. Tudo bem?`;
+    const phoneRef = c.phone_digits || c.phone || '';
+    const hasPhone = phoneRef.replace(/\D/g, '').length >= 10;
+
+    return `
+      <article class="admin-appt-card ${c.is_birthday_today ? 'is-pending' : ''}">
+        <div class="appt-card-top">
+          <div>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <strong style="font-size: 1rem;">${escapeHtml(c.name || 'Sem nome')}</strong>
+              ${c.email ? `<span style="font-size: 0.8rem; color: var(--ink-light);">${escapeHtml(c.email)}</span>` : ''}
+            </div>
+          </div>
+          ${birthdayBadge}
+        </div>
+
+        <div class="appt-meta" style="margin-top: 10px;">
+          <span><strong>WhatsApp:</strong> ${escapeHtml(c.phone || 'Não informado')}</span>
+          <span><strong>Nascimento:</strong> ${c.birth_date ? escapeHtml(formatDateCompact(c.birth_date)) : 'Não informado'}</span>
+          <span><strong>Agendamentos:</strong> ${Number(c.appointments_count) || 0}${c.last_appointment_date ? ` · último em ${escapeHtml(formatDateCompact(c.last_appointment_date))}` : ''}</span>
+        </div>
+
+        ${
+          hasPhone
+            ? `
+              <div class="admin-appt-actions">
+                <a
+                  href="${buildWhatsAppUrl(phoneRef, birthdayMsg)}"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="btn ${c.is_birthday_today || c.is_birthday_month ? 'btn-primary' : 'btn-outline'} btn-xs"
+                >
+                  🎂 Parabenizar no WhatsApp ↗
+                </a>
+                <a
+                  href="${buildWhatsAppUrl(phoneRef, regularMsg)}"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="btn btn-soft btn-xs"
+                >
+                  WhatsApp ↗
+                </a>
+              </div>
+            `
+            : ''
+        }
+      </article>
+    `;
+  }
+
+  async function loadClients() {
+    const params = new URLSearchParams();
+    if (state.clientFilter) params.set('filter', state.clientFilter);
+    if (state.clientSearch) params.set('search', state.clientSearch);
+
+    try {
+      const data = await api(`/api/admin/clients?${params.toString()}`);
+      state.clients = data.clients || [];
+      const stats = data.stats || {};
+      updateBirthdayBadge(stats.birthdays_month || 0);
+
+      const next = stats.next_birthday;
+      const nextName = next ? String(next.name || 'Cliente').trim().split(/\s+/)[0] : '—';
+      let nextSub = 'Sem datas cadastradas';
+      if (next) {
+        if (next.is_birthday_today) {
+          nextSub = `Hoje (${formatBirthDayMonth(next.birth_date)})!`;
+        } else {
+          const dayLabel = next.days_until_birthday === 1 ? 'dia' : 'dias';
+          nextSub = `${formatBirthDayMonth(next.birth_date)} · em ${next.days_until_birthday} ${dayLabel}`;
+        }
+      }
+
+      const kpis = document.getElementById('clients-kpis');
+      kpis.innerHTML = `
+        <div class="kpi-card">
+          <div class="kpi-label">Total de clientes</div>
+          <div class="kpi-value">${stats.total_clients || 0}</div>
+          <div class="kpi-sub">Cadastros com conta Google</div>
+        </div>
+        <div class="kpi-card ${stats.birthdays_today > 0 ? 'kpi-highlight' : ''}">
+          <div class="kpi-label">Aniversariantes hoje</div>
+          <div class="kpi-value">${stats.birthdays_today || 0}</div>
+          <div class="kpi-sub">Envie parabéns no WhatsApp</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Aniversariantes do mês</div>
+          <div class="kpi-value">${stats.birthdays_month || 0}</div>
+          <div class="kpi-sub">No mês atual</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Próximo aniversário</div>
+          <div class="kpi-value" style="font-size: 1.55rem;">${escapeHtml(nextName)}</div>
+          <div class="kpi-sub">${escapeHtml(nextSub)}</div>
+        </div>
+      `;
+
+      const listBox = document.getElementById('clients-list');
+      if (!state.clients.length) {
+        listBox.innerHTML =
+          '<div class="empty-state">Nenhuma cliente encontrada com os filtros atuais.</div>';
+        return;
+      }
+      listBox.innerHTML = state.clients.map(renderClientCard).join('');
     } catch (err) {
       if (err.status === 401 || err.status === 403) showLogin(err.message);
       else showToast(err.message, 'error');
@@ -663,6 +806,27 @@
       document.getElementById('appt-search-filter').value = '';
       syncStatusFilterPills();
       loadAppointments();
+    });
+
+    document.getElementById('clients-refresh-btn')?.addEventListener('click', loadClients);
+
+    document.querySelectorAll('#clients-filter-pills .pill').forEach((pill) => {
+      pill.addEventListener('click', () => {
+        state.clientFilter = pill.dataset.clientFilter || 'all';
+        document.querySelectorAll('#clients-filter-pills .pill').forEach((p) => {
+          p.classList.toggle('active', p === pill);
+        });
+        loadClients();
+      });
+    });
+
+    let clientsSearchTimer;
+    document.getElementById('clients-search-filter')?.addEventListener('input', (e) => {
+      clearTimeout(clientsSearchTimer);
+      clientsSearchTimer = setTimeout(() => {
+        state.clientSearch = e.target.value.trim();
+        loadClients();
+      }, 220);
     });
 
     document.getElementById('manual-appt-form').addEventListener('submit', async (e) => {

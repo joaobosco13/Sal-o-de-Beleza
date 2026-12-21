@@ -1442,9 +1442,16 @@ textarea.input {
     display: none;
   }
 
+  #header-client-auth-btn {
+    padding: 7px 11px;
+    font-size: 0.78rem;
+    min-height: 36px;
+  }
+
   #header-admin-link {
-    padding: 8px 13px;
-    font-size: 0.8rem;
+    padding: 7px 10px;
+    font-size: 0.76rem;
+    min-height: 36px;
   }
 
   /* Tighter vertical rhythm for mobile screens */
@@ -1714,7 +1721,8 @@ textarea.input {
   }
 
   #appt-search-filter,
-  #appt-date-filter {
+  #appt-date-filter,
+  #clients-search-filter {
     width: 100% !important;
   }
 

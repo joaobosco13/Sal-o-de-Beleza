@@ -64,6 +64,10 @@
             <span>Agendamentos</span>
             <span class="nav-count hidden" id="sidebar-pending-badge">0</span>
           </button>
+          <button type="button" class="admin-nav-btn" data-tab="clients" id="nav-clients">
+            <span>Clientes</span>
+            <span class="nav-count hidden" id="sidebar-birthday-badge">0</span>
+          </button>
           <button type="button" class="admin-nav-btn" data-tab="tv" id="nav-tv">
             <span>Painel TV</span>
           </button>
@@ -161,6 +165,32 @@
         </div>
 
         <div id="appointments-list" class="admin-appt-list"></div>
+      </section>
+
+      <!-- TAB: CLIENTS & BIRTHDAYS -->
+      <section id="tab-clients" class="admin-tab hidden">
+        <div class="admin-topbar">
+          <div>
+            <p class="eyebrow" style="margin-bottom: 4px;">Relacionamento</p>
+            <h2 style="font-size: 2.1rem;">Clientes & Aniversariantes</h2>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="clients-refresh-btn">Atualizar lista</button>
+        </div>
+
+        <div class="kpi-grid" id="clients-kpis"></div>
+
+        <div class="toolbar">
+          <div class="filter-pills" id="clients-filter-pills">
+            <button type="button" class="pill active" data-client-filter="all">Todas as clientes</button>
+            <button type="button" class="pill" data-client-filter="month">Aniversariantes do mês</button>
+            <button type="button" class="pill" data-client-filter="upcoming">Próximos 30 dias</button>
+          </div>
+          <div class="toolbar-group">
+            <input type="search" id="clients-search-filter" class="input" placeholder="Buscar por nome, telefone ou e-mail" style="width: 280px; padding: 8px 12px;" />
+          </div>
+        </div>
+
+        <div id="clients-list" class="admin-appt-list"></div>
       </section>
 
       <!-- TAB: PAINEL TV -->

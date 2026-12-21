@@ -238,6 +238,118 @@ async function handleApi(req, res, urlObj) {
 
   // --- AUTHENTICATED CLIENT ROUTES ---
 
+  function parseBirthDate(raw) {
+    const str = String(raw || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(str)) return null;
+    const [y, m, d] = str.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (
+      dt.getUTCFullYear() !== y ||
+      dt.getUTCMonth() + 1 !== m ||
+      dt.getUTCDate() !== d
+    ) {
+      return null;
+    }
+    const { todayStr } = getBrazilNowInfo();
+    if (y < 1900 || str > todayStr) return null;
+    return { birth_date: str, birth_month: m, birth_day: d };
+  }
+
+  function computeBirthdayMeta(birthDate, todayStr) {
+    if (!birthDate || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) {
+      return { is_birthday_today: false, is_birthday_month: false, days_until_birthday: 999 };
+    }
+    const [ty, tm, td] = todayStr.split('-').map(Number);
+    const [, bm, bd] = birthDate.split('-').map(Number);
+    const todayUtc = Date.UTC(ty, tm - 1, td);
+    let nextUtc = Date.UTC(ty, bm - 1, bd);
+    if (nextUtc < todayUtc) {
+      nextUtc = Date.UTC(ty + 1, bm - 1, bd);
+    }
+    const days = Math.round((nextUtc - todayUtc) / 86400000);
+    return {
+      is_birthday_today: bm === tm && bd === td,
+      is_birthday_month: bm === tm,
+      days_until_birthday: days
+    };
+  }
+
+  async function upsertClientProfile(user, { name, phone, birth_date, appointmentDate = null }) {
+    const ref = db.collection('clients').doc(user.uid);
+    const snap = await ref.get();
+    const existing = snap.exists ? snap.data() : {};
+    const nowIso = new Date().toISOString();
+    const cleanPhone = String(phone || existing.phone || '').trim();
+    const cleanDigits = cleanPhone.replace(/\D/g, '');
+    const parsedBirth = birth_date ? parseBirthDate(birth_date) : null;
+
+    const record = {
+      uid: user.uid,
+      name: String(name || existing.name || user.name || '').trim(),
+      email: user.email || existing.email || '',
+      photo_url: user.picture || existing.photo_url || '',
+      phone: cleanPhone,
+      phone_digits: cleanDigits,
+      birth_date: parsedBirth ? parsedBirth.birth_date : existing.birth_date || '',
+      birth_month: parsedBirth ? parsedBirth.birth_month : existing.birth_month || 0,
+      birth_day: parsedBirth ? parsedBirth.birth_day : existing.birth_day || 0,
+      appointments_count: appointmentDate
+        ? (Number(existing.appointments_count) || 0) + 1
+        : Number(existing.appointments_count) || 0,
+      last_appointment_date: appointmentDate || existing.last_appointment_date || '',
+      created_at: existing.created_at || nowIso,
+      updated_at: nowIso
+    };
+
+    await ref.set(record, { merge: true });
+    return record;
+  }
+
+  if (method === 'GET' && pathname === '/api/clients/me') {
+    const user = await verifyBearerUser(req);
+    if (!user) return sendJson(res, 401, { error: 'Entre com sua conta Google.' });
+
+    const snap = await db.collection('clients').doc(user.uid).get();
+    const client = snap.exists ? snap.data() : null;
+    const needsProfile =
+      !client ||
+      !client.phone_digits ||
+      client.phone_digits.length < 10 ||
+      !client.birth_date;
+
+    return sendJson(res, 200, {
+      client,
+      needs_profile: needsProfile,
+      user: { uid: user.uid, email: user.email, name: user.name, picture: user.picture }
+    });
+  }
+
+  if (method === 'PUT' && pathname === '/api/clients/me') {
+    const user = await verifyBearerUser(req);
+    if (!user) return sendJson(res, 401, { error: 'Faça login com o Google para salvar seu cadastro.' });
+
+    const body = await readJsonBody(req);
+    const name = String(body.name || user.name || '').trim();
+    const phone = String(body.phone || '').trim();
+    const digits = phone.replace(/\D/g, '');
+    const parsedBirth = parseBirthDate(body.birth_date);
+
+    if (name.length < 2) return sendJson(res, 400, { error: 'Informe seu nome completo.' });
+    if (digits.length < 10) {
+      return sendJson(res, 400, { error: 'Informe um WhatsApp/telefone válido com DDD.' });
+    }
+    if (!parsedBirth) {
+      return sendJson(res, 400, { error: 'Informe uma data de nascimento válida.' });
+    }
+
+    const client = await upsertClientProfile(user, {
+      name,
+      phone,
+      birth_date: parsedBirth.birth_date
+    });
+    return sendJson(res, 200, { client });
+  }
+
   if (method === 'POST' && pathname === '/api/appointments') {
     const user = await verifyBearerUser(req);
     if (!user) {
@@ -249,6 +361,7 @@ async function handleApi(req, res, urlObj) {
     const clientPhone = String(body.client_phone || '').trim();
     const clientPhoneDigits = clientPhone.replace(/\D/g, '');
     const clientEmail = String(body.client_email || user.email || '').trim();
+    const clientBirthDate = String(body.client_birth_date || '').trim();
     const clientNotes = String(body.client_notes || '').trim();
     const date = String(body.date || '').trim();
     const startTime = String(body.start_time || '').trim();
@@ -259,6 +372,9 @@ async function handleApi(req, res, urlObj) {
     if (clientName.length < 2) return sendJson(res, 400, { error: 'Informe seu nome completo.' });
     if (clientPhoneDigits.length < 10) {
       return sendJson(res, 400, { error: 'Informe um número de WhatsApp/telefone válido com DDD.' });
+    }
+    if (clientBirthDate && !parseBirthDate(clientBirthDate)) {
+      return sendJson(res, 400, { error: 'Informe uma data de nascimento válida.' });
     }
     if (!serviceIds.length) return sendJson(res, 400, { error: 'Selecione pelo menos um serviço.' });
     if (!isValidDateStr(date) || timeToMinutes(startTime) === null) {
@@ -324,7 +440,15 @@ async function handleApi(req, res, urlObj) {
     await docRef.set(apptData);
     await syncTvEntry(docRef.id, apptData);
 
-    return sendJson(res, 201, { appointment: { id: docRef.id, ...apptData } });
+    // Keep client profile registry up to date automatically
+    const client = await upsertClientProfile(user, {
+      name: clientName,
+      phone: clientPhone,
+      birth_date: clientBirthDate || undefined,
+      appointmentDate: date
+    });
+
+    return sendJson(res, 201, { appointment: { id: docRef.id, ...apptData }, client });
   }
 
   if (method === 'GET' && pathname === '/api/appointments/mine') {
@@ -397,8 +521,16 @@ async function handleApi(req, res, urlObj) {
     if (method === 'GET' && pathname === '/api/admin/overview') {
       const { todayStr } = getBrazilNowInfo();
       const monthPrefix = todayStr.slice(0, 7);
-      const snap = await db.collection('appointments').get();
+      const [snap, clientsSnap] = await Promise.all([
+        db.collection('appointments').get(),
+        db.collection('clients').get()
+      ]);
       const all = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const allClients = clientsSnap.docs.map((d) => ({
+        id: d.id,
+        ...d.data(),
+        ...computeBirthdayMeta(d.data().birth_date, todayStr)
+      }));
 
       const pending = all
         .filter((a) => a.status === 'pending')
@@ -424,6 +556,11 @@ async function handleApi(req, res, urlObj) {
         )
         .reduce((acc, a) => acc + (a.total_price_cents || 0), 0);
 
+      const birthdaysToday = allClients.filter((c) => c.is_birthday_today);
+      const birthdaysMonth = allClients
+        .filter((c) => c.is_birthday_month)
+        .sort((a, b) => (a.birth_day || 99) - (b.birth_day || 99));
+
       return sendJson(res, 200, {
         today: todayStr,
         stats: {
@@ -431,10 +568,66 @@ async function handleApi(req, res, urlObj) {
           confirmed_today_count: confirmedToday,
           upcoming_confirmed_count: activeConfirmed.length,
           completed_month_count: completedMonth,
-          revenue_month_cents: revenueMonth
+          revenue_month_cents: revenueMonth,
+          total_clients_count: allClients.length,
+          birthdays_today_count: birthdaysToday.length,
+          birthdays_month_count: birthdaysMonth.length
         },
         next_pending: pending.slice(0, 5),
-        next_confirmed: activeConfirmed.slice(0, 6)
+        next_confirmed: activeConfirmed.slice(0, 6),
+        birthdays_month: birthdaysMonth.slice(0, 6)
+      });
+    }
+
+    if (method === 'GET' && pathname === '/api/admin/clients') {
+      const { todayStr } = getBrazilNowInfo();
+      const filter = searchParams.get('filter') || 'all';
+      const search = (searchParams.get('search') || '').trim().toLowerCase();
+      const digits = search.replace(/\D/g, '');
+
+      const snap = await db.collection('clients').get();
+      const all = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          ...data,
+          ...computeBirthdayMeta(data.birth_date, todayStr)
+        };
+      });
+
+      const filtered = all
+        .filter((c) => {
+          if (filter === 'month' && !c.is_birthday_month) return false;
+          if (filter === 'upcoming' && c.days_until_birthday > 30) return false;
+          if (search) {
+            const hit =
+              String(c.name || '').toLowerCase().includes(search) ||
+              String(c.email || '').toLowerCase().includes(search) ||
+              (digits && String(c.phone_digits || '').includes(digits));
+            if (!hit) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => {
+          if (filter === 'month' || filter === 'upcoming') {
+            return a.days_until_birthday - b.days_until_birthday;
+          }
+          return String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR');
+        });
+
+      const nextBirthday = [...all]
+        .filter((c) => c.days_until_birthday < 999)
+        .sort((a, b) => a.days_until_birthday - b.days_until_birthday)[0] || null;
+
+      return sendJson(res, 200, {
+        today: todayStr,
+        stats: {
+          total_clients: all.length,
+          birthdays_today: all.filter((c) => c.is_birthday_today).length,
+          birthdays_month: all.filter((c) => c.is_birthday_month).length,
+          next_birthday: nextBirthday
+        },
+        clients: filtered
       });
     }
 

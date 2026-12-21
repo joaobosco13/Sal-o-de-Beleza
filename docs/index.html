@@ -32,6 +32,7 @@
       </nav>
 
       <div class="header-actions">
+        <button type="button" class="btn btn-soft btn-sm" id="header-client-auth-btn">Entrar com Google</button>
         <a href="#agendar" class="btn btn-primary btn-sm" id="header-book-btn">Agendar horário</a>
         <a href="./admin.html" class="btn btn-outline btn-sm" id="header-admin-link">Painel da Josy</a>
       </div>
@@ -149,6 +150,10 @@
                   <h3>Seus dados</h3>
                 </div>
                 <div id="client-auth-banner" class="info-note hidden" style="margin: 0 0 14px;"></div>
+                <div id="client-quick-signin-box" class="info-note" style="margin: 0 0 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
+                  <span>Entre com sua conta Google para criar seu cadastro rápido (salva seu telefone e aniversário).</span>
+                  <button type="button" class="btn btn-dark btn-xs" id="step3-google-btn">Entrar com Google</button>
+                </div>
                 <div id="booking-error" class="alert alert-error hidden"></div>
                 <div id="booking-standalone-fallback" class="info-note hidden" style="margin-bottom: 14px;">
                   Não foi possível abrir o pop-up aqui.
@@ -165,7 +170,11 @@
                     <label for="client-phone">WhatsApp / Telefone *</label>
                     <input id="client-phone" name="client_phone" type="tel" class="input" placeholder="(11) 99999-9999" required />
                   </div>
-                  <div class="form-field full">
+                  <div class="form-field">
+                    <label for="client-birth-date">Data de nascimento *</label>
+                    <input id="client-birth-date" name="client_birth_date" type="date" class="input" required />
+                  </div>
+                  <div class="form-field">
                     <label for="client-email">E-mail (opcional)</label>
                     <input id="client-email" name="client_email" type="email" class="input" placeholder="voce@email.com" />
                   </div>
@@ -298,6 +307,38 @@
         <div class="form-field full" style="display: flex; flex-direction: row; gap: 10px; justify-content: flex-end;">
           <button type="button" class="btn btn-soft btn-sm" id="cancel-modal-dismiss">Voltar</button>
           <button type="submit" class="btn btn-danger-outline btn-sm">Confirmar cancelamento</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Quick Client Profile Registration Modal -->
+  <div class="modal-backdrop hidden" id="profile-modal">
+    <div class="modal-panel" style="max-width: 460px;">
+      <div class="modal-head">
+        <h3 id="profile-modal-title">Complete seu cadastro</h3>
+        <button type="button" class="modal-close" id="close-profile-modal" aria-label="Fechar">×</button>
+      </div>
+      <p style="font-size: 0.9rem; color: var(--ink-muted); margin-top: 0;">
+        Informe seu WhatsApp e sua data de nascimento para agilizar seus próximos agendamentos e para a Josy lembrar do seu aniversário.
+      </p>
+      <div id="profile-modal-error" class="alert alert-error hidden"></div>
+      <form id="profile-modal-form" class="form-grid">
+        <div class="form-field full">
+          <label for="p-name">Nome completo *</label>
+          <input id="p-name" type="text" class="input" placeholder="Seu nome completo" required />
+        </div>
+        <div class="form-field full">
+          <label for="p-phone">WhatsApp / Telefone *</label>
+          <input id="p-phone" type="tel" class="input" placeholder="(11) 99999-9999" required />
+        </div>
+        <div class="form-field full">
+          <label for="p-birth-date">Data de nascimento *</label>
+          <input id="p-birth-date" type="date" class="input" required />
+        </div>
+        <div class="form-field full" style="display: flex; flex-direction: row; gap: 10px; justify-content: flex-end;">
+          <button type="button" class="btn btn-soft btn-sm" id="profile-modal-dismiss">Depois</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="profile-modal-save-btn">Salvar cadastro</button>
         </div>
       </form>
     </div>
