@@ -6,19 +6,14 @@ const { URL } = require('node:url');
 
 const {
   db,
-  initDatabase,
-  getSettingsMap,
-  hydrateAppointments
-} = require('./src/db');
-const {
-  createSession,
-  getSessionAdmin,
-  deleteSession,
-  authenticateAdmin,
-  updateAdminPassword,
-  makeSessionCookie,
-  clearSessionCookie
-} = require('./src/auth');
+  DEFAULT_ADMIN_EMAIL,
+  ensureSeeded,
+  getSettings,
+  getAdminEmails,
+  syncTvEntry,
+  verifyBearerUser,
+  verifyAdminUser
+} = require('./src/firestore');
 const {
   timeToMinutes,
   minutesToTime,
@@ -28,9 +23,8 @@ const {
   getCalendarAvailability
 } = require('./src/slots');
 
-initDatabase();
-
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = Number(process.env.PORT) || 8080;
+const HOST = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
 const PUBLIC_DIR = path.join(__dirname, 'docs');
 
 const MIME_TYPES = {
@@ -46,12 +40,29 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon'
 };
 
-function sendJson(res, statusCode, payload, extraHeaders = {}) {
+const ALLOWED_CORS_ORIGINS = new Set([
+  'https://joaobosco13.github.io',
+  'http://localhost:8080',
+  'http://localhost:3000'
+]);
+
+function getCorsHeaders(req) {
+  const origin = req?.headers?.origin || '';
+  if (!ALLOWED_CORS_ORIGINS.has(origin)) return {};
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Vary': 'Origin'
+  };
+}
+
+function sendJson(res, statusCode, payload, req = null) {
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
-    ...extraHeaders
+    ...(req ? getCorsHeaders(req) : {})
   });
   res.end(body);
 }
@@ -78,23 +89,25 @@ function readJsonBody(req) {
   });
 }
 
-function generateBookingCode() {
-  for (let i = 0; i < 15; i++) {
-    const num = crypto.randomInt(1000, 9999);
-    const code = `JOSY-${num}`;
-    const exists = db.prepare('SELECT 1 FROM appointments WHERE code = ?').get(code);
-    if (!exists) return code;
+async function generateBookingCode() {
+  for (let i = 0; i < 10; i++) {
+    const code = `JOSY-${crypto.randomInt(1000, 9999)}`;
+    const snap = await db.collection('appointments').where('code', '==', code).limit(1).get();
+    if (snap.empty) return code;
   }
   return `JOSY-${Date.now().toString().slice(-5)}`;
 }
 
 function serveStatic(req, res, pathname) {
   if (pathname === '/favicon.ico') {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#2A1E1B"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" font-family="Georgia,serif" font-size="36" fill="#FAF7F2">J</text></svg>`;
-    res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' });
-    res.end(svg);
-    return;
+    const svgPath = path.join(PUBLIC_DIR, 'favicon.svg');
+    if (fs.existsSync(svgPath)) {
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' });
+      fs.createReadStream(svgPath).pipe(res);
+      return;
+    }
   }
+
   let filePath;
   if (pathname === '/' || pathname === '/index.html') {
     filePath = path.join(PUBLIC_DIR, 'index.html');
@@ -121,9 +134,10 @@ function serveStatic(req, res, pathname) {
     }
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-    const cacheControl = ext === '.jpg' || ext === '.png' || ext === '.webp'
-      ? 'public, max-age=86400'
-      : 'no-cache';
+    const cacheControl =
+      ext === '.jpg' || ext === '.png' || ext === '.webp' || ext === '.svg'
+        ? 'public, max-age=86400'
+        : 'no-cache';
     res.writeHead(200, { 'Content-Type': contentType, 'Cache-Control': cacheControl });
     fs.createReadStream(filePath).pipe(res);
   });
@@ -133,78 +147,58 @@ async function handleApi(req, res, urlObj) {
   const { pathname, searchParams } = urlObj;
   const method = req.method;
 
+  await ensureSeeded();
+
   // --- PUBLIC ROUTES ---
 
   if (method === 'GET' && pathname === '/api/public/bootstrap') {
-    const settings = getSettingsMap();
-    const services = db
-      .prepare('SELECT * FROM services WHERE active = 1 ORDER BY sort_order ASC, id ASC')
-      .all();
-    const businessHours = db
-      .prepare('SELECT * FROM business_hours ORDER BY day_of_week ASC')
-      .all();
+    const [settings, servicesSnap, hoursSnap] = await Promise.all([
+      getSettings(),
+      db.collection('services').where('active', '==', true).get(),
+      db.collection('business_hours').get()
+    ]);
+
+    const services = servicesSnap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+    const businessHours = hoursSnap.docs
+      .map((d) => d.data())
+      .sort((a, b) => a.day_of_week - b.day_of_week);
+
     return sendJson(res, 200, { settings, services, businessHours });
   }
 
   if (method === 'GET' && pathname === '/api/public/tv') {
-    const settings = getSettingsMap();
+    const settings = await getSettings();
     const { todayStr } = getBrazilNowInfo();
     const dateParam = searchParams.get('date') || '';
     const scope = searchParams.get('scope') || settings.tv_scope || 'upcoming';
-    const showPending = (searchParams.get('show_pending') || settings.tv_show_pending) !== 'false';
+    const showPending =
+      searchParams.get('show_pending') !== null
+        ? searchParams.get('show_pending') !== 'false'
+        : settings.tv_show_pending !== false;
 
-    const statuses = showPending
+    const allowedStatuses = showPending
       ? ['in_progress', 'confirmed', 'pending', 'completed']
       : ['in_progress', 'confirmed', 'completed'];
-    const ph = statuses.map(() => '?').join(',');
 
-    let rows;
-    if (dateParam && isValidDateStr(dateParam)) {
-      rows = db
-        .prepare(
-          `SELECT * FROM appointments
-           WHERE date = ? AND status IN (${ph})
-           ORDER BY
-             CASE status WHEN 'in_progress' THEN 0 WHEN 'confirmed' THEN 1 WHEN 'pending' THEN 2 ELSE 3 END,
-             date ASC, start_time ASC
-           LIMIT 80`
-        )
-        .all(dateParam, ...statuses);
-    } else if (scope === 'today') {
-      rows = db
-        .prepare(
-          `SELECT * FROM appointments
-           WHERE date = ? AND status IN (${ph})
-           ORDER BY
-             CASE status WHEN 'in_progress' THEN 0 WHEN 'confirmed' THEN 1 WHEN 'pending' THEN 2 ELSE 3 END,
-             start_time ASC
-           LIMIT 80`
-        )
-        .all(todayStr, ...statuses);
-    } else {
-      rows = db
-        .prepare(
-          `SELECT * FROM appointments
-           WHERE date >= ? AND status IN (${ph})
-           ORDER BY
-             CASE status WHEN 'in_progress' THEN 0 WHEN 'confirmed' THEN 1 WHEN 'pending' THEN 2 ELSE 3 END,
-             date ASC, start_time ASC
-           LIMIT 80`
-        )
-        .all(todayStr, ...statuses);
-    }
+    const snap = await db.collection('tv_entries').get();
+    const order = { in_progress: 0, confirmed: 1, pending: 2, completed: 3 };
 
-    const hydrated = hydrateAppointments(rows).map((a) => ({
-      id: a.id,
-      code: a.code,
-      client_name: a.client_name,
-      date: a.date,
-      start_time: a.start_time,
-      end_time: a.end_time,
-      total_duration_minutes: a.total_duration_minutes,
-      status: a.status,
-      services: a.services.map((s) => s.service_name)
-    }));
+    const appointments = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .filter((a) => {
+        if (!allowedStatuses.includes(a.status)) return false;
+        if (dateParam && isValidDateStr(dateParam)) return a.date === dateParam;
+        if (scope === 'today') return a.date === todayStr;
+        return a.date >= todayStr;
+      })
+      .sort(
+        (a, b) =>
+          (order[a.status] ?? 9) - (order[b.status] ?? 9) ||
+          (a.date + a.start_time).localeCompare(b.date + b.start_time)
+      )
+      .slice(0, 80);
 
     return sendJson(res, 200, {
       today: todayStr,
@@ -221,59 +215,62 @@ async function handleApi(req, res, urlObj) {
         rotate_seconds: Math.max(5, Number(settings.tv_rotate_seconds) || 12),
         message: settings.tv_message || ''
       },
-      appointments: hydrated
+      appointments
     });
   }
 
   if (method === 'GET' && pathname === '/api/public/calendar') {
-    const days = Number(searchParams.get('days')) || 28;
+    const days = Number(searchParams.get('days')) || 21;
     const duration = Number(searchParams.get('duration')) || 30;
-    const calendar = getCalendarAvailability(days, duration);
+    const calendar = await getCalendarAvailability(days, duration);
     return sendJson(res, 200, { calendar });
   }
 
   if (method === 'GET' && pathname === '/api/public/slots') {
     const date = searchParams.get('date') || '';
     const duration = Number(searchParams.get('duration')) || 30;
-    const excludeId = searchParams.get('excludeId') ? Number(searchParams.get('excludeId')) : null;
-    const allowPast = searchParams.get('allowPast') === 'true' && Boolean(getSessionAdmin(req));
-    const result = getAvailableSlots(date, duration, {
-      excludeAppointmentId: excludeId,
-      allowPast
+    const excludeId = searchParams.get('excludeId') || null;
+    const result = await getAvailableSlots(date, duration, {
+      excludeAppointmentId: excludeId
     });
     return sendJson(res, 200, result);
   }
 
-  if (method === 'POST' && pathname === '/api/public/appointments') {
+  // --- AUTHENTICATED CLIENT ROUTES ---
+
+  if (method === 'POST' && pathname === '/api/appointments') {
+    const user = await verifyBearerUser(req);
+    if (!user) {
+      return sendJson(res, 401, { error: 'Faça login com o Google para confirmar seu agendamento.' });
+    }
+
     const body = await readJsonBody(req);
-    const clientName = String(body.client_name || '').trim();
+    const clientName = String(body.client_name || user.name || '').trim();
     const clientPhone = String(body.client_phone || '').trim();
     const clientPhoneDigits = clientPhone.replace(/\D/g, '');
-    const clientEmail = String(body.client_email || '').trim();
+    const clientEmail = String(body.client_email || user.email || '').trim();
     const clientNotes = String(body.client_notes || '').trim();
     const date = String(body.date || '').trim();
     const startTime = String(body.start_time || '').trim();
     const serviceIds = Array.isArray(body.service_ids)
-      ? body.service_ids.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0)
+      ? body.service_ids.map((s) => String(s).trim()).filter(Boolean)
       : [];
 
-    if (clientName.length < 2) {
-      return sendJson(res, 400, { error: 'Informe seu nome completo.' });
-    }
+    if (clientName.length < 2) return sendJson(res, 400, { error: 'Informe seu nome completo.' });
     if (clientPhoneDigits.length < 10) {
       return sendJson(res, 400, { error: 'Informe um número de WhatsApp/telefone válido com DDD.' });
     }
-    if (!serviceIds.length) {
-      return sendJson(res, 400, { error: 'Selecione pelo menos um serviço.' });
-    }
+    if (!serviceIds.length) return sendJson(res, 400, { error: 'Selecione pelo menos um serviço.' });
     if (!isValidDateStr(date) || timeToMinutes(startTime) === null) {
       return sendJson(res, 400, { error: 'Escolha uma data e um horário válidos.' });
     }
 
-    const placeholders = serviceIds.map(() => '?').join(',');
-    const services = db
-      .prepare(`SELECT * FROM services WHERE active = 1 AND id IN (${placeholders})`)
-      .all(...serviceIds);
+    const svcSnaps = await Promise.all(
+      serviceIds.map((id) => db.collection('services').doc(id).get())
+    );
+    const services = svcSnaps
+      .filter((s) => s.exists && s.data().active)
+      .map((s) => ({ id: s.id, ...s.data() }));
 
     if (services.length !== serviceIds.length) {
       return sendJson(res, 400, { error: 'Um ou mais serviços selecionados não estão disponíveis.' });
@@ -283,7 +280,7 @@ async function handleApi(req, res, urlObj) {
     const totalPrice = services.reduce((acc, s) => acc + s.price_cents, 0);
     const endTime = minutesToTime(timeToMinutes(startTime) + totalDuration);
 
-    const availability = getAvailableSlots(date, totalDuration);
+    const availability = await getAvailableSlots(date, totalDuration);
     const isSlotFree = availability.open && availability.slots.some((s) => s.start_time === startTime);
     if (!isSlotFree) {
       return sendJson(res, 409, {
@@ -291,216 +288,153 @@ async function handleApi(req, res, urlObj) {
       });
     }
 
-    const settings = getSettingsMap();
-    const initialStatus = settings.require_approval === 'false' ? 'confirmed' : 'pending';
-    const code = generateBookingCode();
+    const settings = await getSettings();
+    const initialStatus = settings.require_approval === false ? 'confirmed' : 'pending';
+    const code = await generateBookingCode();
+    const nowIso = new Date().toISOString();
 
-    const insertRes = db
-      .prepare(
-        `INSERT INTO appointments (
-          code, client_name, client_phone, client_phone_digits, client_email,
-          date, start_time, end_time, total_duration_minutes, total_price_cents,
-          status, client_notes, admin_notes, source
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'online')`
-      )
-      .run(
-        code,
-        clientName,
-        clientPhone,
-        clientPhoneDigits,
-        clientEmail,
-        date,
-        startTime,
-        endTime,
-        totalDuration,
-        totalPrice,
-        initialStatus,
-        clientNotes
-      );
+    const docRef = db.collection('appointments').doc();
+    const apptData = {
+      code,
+      ownerId: user.uid,
+      ownerEmail: user.email,
+      client_name: clientName,
+      client_phone: clientPhone,
+      client_phone_digits: clientPhoneDigits,
+      client_email: clientEmail,
+      date,
+      start_time: startTime,
+      end_time: endTime,
+      total_duration_minutes: totalDuration,
+      total_price_cents: totalPrice,
+      status: initialStatus,
+      client_notes: clientNotes,
+      admin_notes: '',
+      source: 'online',
+      services: services.map((s) => ({
+        service_id: s.id,
+        service_name: s.name,
+        duration_minutes: s.duration_minutes,
+        price_cents: s.price_cents
+      })),
+      created_at: nowIso,
+      updated_at: nowIso
+    };
 
-    const apptId = Number(insertRes.lastInsertRowid);
-    const insertItem = db.prepare(
-      'INSERT INTO appointment_services (appointment_id, service_id, service_name, duration_minutes, price_cents) VALUES (?, ?, ?, ?, ?)'
-    );
-    for (const s of services) {
-      insertItem.run(apptId, s.id, s.name, s.duration_minutes, s.price_cents);
-    }
+    await docRef.set(apptData);
+    await syncTvEntry(docRef.id, apptData);
 
-    const created = hydrateAppointments([
-      db.prepare('SELECT * FROM appointments WHERE id = ?').get(apptId)
-    ])[0];
-
-    return sendJson(res, 201, { appointment: created });
+    return sendJson(res, 201, { appointment: { id: docRef.id, ...apptData } });
   }
 
-  if (method === 'GET' && pathname === '/api/public/appointments/lookup') {
-    const query = String(searchParams.get('query') || '').trim();
-    if (!query) {
-      return sendJson(res, 400, { error: 'Informe o código do agendamento ou seu WhatsApp.' });
-    }
+  if (method === 'GET' && pathname === '/api/appointments/mine') {
+    const user = await verifyBearerUser(req);
+    if (!user) return sendJson(res, 401, { error: 'Entre com sua conta Google para ver seus agendamentos.' });
 
-    const upper = query.toUpperCase();
-    const digits = query.replace(/\D/g, '');
-    let rows = [];
+    const snap = await db.collection('appointments').where('ownerId', '==', user.uid).get();
+    const appointments = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.date + b.start_time).localeCompare(a.date + a.start_time));
 
-    if (upper.startsWith('JOSY-')) {
-      rows = db
-        .prepare('SELECT * FROM appointments WHERE upper(code) = ? ORDER BY date DESC, start_time DESC')
-        .all(upper);
-    } else if (digits.length >= 8) {
-      const suffix = digits.slice(-9);
-      rows = db
-        .prepare(
-          `SELECT * FROM appointments
-           WHERE client_phone_digits LIKE ?
-           ORDER BY date DESC, start_time DESC LIMIT 15`
-        )
-        .all(`%${suffix}`);
-    } else if (digits.length === 4) {
-      rows = db
-        .prepare('SELECT * FROM appointments WHERE upper(code) = ? ORDER BY date DESC, start_time DESC')
-        .all(`JOSY-${digits}`);
-    } else {
-      return sendJson(res, 400, {
-        error: 'Digite o código (ex.: JOSY-4821) ou seu telefone com DDD.'
-      });
-    }
-
-    return sendJson(res, 200, { appointments: hydrateAppointments(rows) });
+    return sendJson(res, 200, { appointments });
   }
 
-  const cancelMatch = pathname.match(/^\/api\/public\/appointments\/([A-Za-z0-9-]+)\/cancel$/);
-  if (method === 'POST' && cancelMatch) {
-    const code = cancelMatch[1].toUpperCase();
-    const body = await readJsonBody(req);
-    const phoneDigits = String(body.phone || '').replace(/\D/g, '');
-    const appt = db.prepare('SELECT * FROM appointments WHERE upper(code) = ?').get(code);
-    if (!appt) {
-      return sendJson(res, 404, { error: 'Agendamento não encontrado.' });
+  const clientCancelMatch = pathname.match(/^\/api\/appointments\/([^/]+)\/cancel$/);
+  if (method === 'POST' && clientCancelMatch) {
+    const user = await verifyBearerUser(req);
+    if (!user) return sendJson(res, 401, { error: 'Faça login com o Google para cancelar seu agendamento.' });
+
+    const apptId = decodeURIComponent(clientCancelMatch[1]);
+    const ref = db.collection('appointments').doc(apptId);
+    const snap = await ref.get();
+    if (!snap.exists) return sendJson(res, 404, { error: 'Agendamento não encontrado.' });
+
+    const appt = snap.data();
+    if (appt.ownerId !== user.uid) {
+      return sendJson(res, 403, { error: 'Você só pode cancelar agendamentos criados pela sua conta.' });
     }
     if (!['pending', 'confirmed'].includes(appt.status)) {
       return sendJson(res, 400, { error: 'Este agendamento não pode mais ser cancelado.' });
     }
-    if (phoneDigits.length < 4 || !appt.client_phone_digits.endsWith(phoneDigits.slice(-4))) {
-      return sendJson(res, 403, { error: 'Confirme os 4 últimos dígitos do WhatsApp cadastrado.' });
-    }
 
+    const body = await readJsonBody(req);
     const reason = String(body.reason || '').trim();
     const nextNotes = reason
       ? [appt.client_notes, `Cancelado pela cliente: ${reason}`].filter(Boolean).join(' | ')
       : appt.client_notes;
 
-    db.prepare(
-      `UPDATE appointments SET status = 'cancelled', client_notes = ?, updated_at = datetime('now') WHERE id = ?`
-    ).run(nextNotes, appt.id);
+    const updated = {
+      ...appt,
+      status: 'cancelled',
+      client_notes: nextNotes,
+      updated_at: new Date().toISOString()
+    };
+    await ref.set(updated);
+    await syncTvEntry(apptId, updated);
 
-    const updated = hydrateAppointments([
-      db.prepare('SELECT * FROM appointments WHERE id = ?').get(appt.id)
-    ])[0];
-    return sendJson(res, 200, { appointment: updated });
+    return sendJson(res, 200, { appointment: { id: apptId, ...updated } });
   }
 
-  // --- ADMIN AUTH ---
-
-  if (method === 'POST' && pathname === '/api/admin/login') {
-    const body = await readJsonBody(req);
-    const admin = authenticateAdmin(body.email, body.password);
-    if (!admin) {
-      return sendJson(res, 401, { error: 'E-mail ou senha inválidos.' });
-    }
-    const { token } = createSession(admin.id);
-    return sendJson(
-      res,
-      200,
-      { admin, token },
-      { 'Set-Cookie': makeSessionCookie(token) }
-    );
-  }
-
-  if (method === 'POST' && pathname === '/api/admin/logout') {
-    const admin = getSessionAdmin(req);
-    if (admin) deleteSession(admin.token);
-    return sendJson(res, 200, { ok: true }, { 'Set-Cookie': clearSessionCookie() });
-  }
+  // --- ADMIN AUTH CHECK ---
 
   if (method === 'GET' && pathname === '/api/admin/me') {
-    const admin = getSessionAdmin(req);
-    if (!admin) return sendJson(res, 200, { authenticated: false });
-    return sendJson(res, 200, {
-      authenticated: true,
-      admin: { id: admin.id, email: admin.email, name: admin.name }
-    });
+    const { user, isAdmin } = await verifyAdminUser(req);
+    if (!user) return sendJson(res, 200, { authenticated: false, isAdmin: false });
+    return sendJson(res, 200, { authenticated: true, isAdmin, admin: user });
   }
 
   // --- ADMIN PROTECTED ROUTES ---
-  if (pathname.startsWith('/api/admin/')) {
-    const admin = getSessionAdmin(req);
-    if (!admin) {
-      return sendJson(res, 401, { error: 'Sessão expirada. Faça login novamente.' });
-    }
 
-    if (method === 'POST' && pathname === '/api/admin/password') {
-      const body = await readJsonBody(req);
-      const resPwd = updateAdminPassword(admin.id, body.current_password, body.new_password);
-      if (!resPwd.ok) return sendJson(res, 400, { error: resPwd.error });
-      return sendJson(res, 200, { ok: true });
+  if (pathname.startsWith('/api/admin/')) {
+    const { user, isAdmin } = await verifyAdminUser(req);
+    if (!user) return sendJson(res, 401, { error: 'Faça login com o Google para acessar o painel.' });
+    if (!isAdmin) {
+      return sendJson(res, 403, {
+        error: `A conta ${user.email} não tem permissão de administradora. Entre com a conta autorizada da Josy.`
+      });
     }
 
     if (method === 'GET' && pathname === '/api/admin/overview') {
       const { todayStr } = getBrazilNowInfo();
       const monthPrefix = todayStr.slice(0, 7);
+      const snap = await db.collection('appointments').get();
+      const all = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
-      const pendingCount = db
-        .prepare("SELECT COUNT(*) AS c FROM appointments WHERE status = 'pending'")
-        .get().c;
-      const confirmedTodayCount = db
-        .prepare("SELECT COUNT(*) AS c FROM appointments WHERE date = ? AND status IN ('confirmed', 'in_progress')")
-        .get(todayStr).c;
-      const upcomingConfirmedCount = db
-        .prepare("SELECT COUNT(*) AS c FROM appointments WHERE date >= ? AND status IN ('confirmed', 'in_progress')")
-        .get(todayStr).c;
-      const completedMonthCount = db
-        .prepare("SELECT COUNT(*) AS c FROM appointments WHERE date LIKE ? AND status = 'completed'")
-        .get(`${monthPrefix}%`).c;
-      const revenueMonthCents = db
-        .prepare(
-          `SELECT COALESCE(SUM(total_price_cents), 0) AS total
-           FROM appointments
-           WHERE date LIKE ? AND status IN ('confirmed', 'in_progress', 'completed')`
+      const pending = all
+        .filter((a) => a.status === 'pending')
+        .sort((a, b) => (a.date + a.start_time).localeCompare(b.date + b.start_time));
+      const activeConfirmed = all
+        .filter((a) => ['in_progress', 'confirmed'].includes(a.status) && a.date >= todayStr)
+        .sort(
+          (a, b) =>
+            (a.status === 'in_progress' ? 0 : 1) - (b.status === 'in_progress' ? 0 : 1) ||
+            (a.date + a.start_time).localeCompare(b.date + b.start_time)
+        );
+      const confirmedToday = all.filter(
+        (a) => a.date === todayStr && ['in_progress', 'confirmed'].includes(a.status)
+      ).length;
+      const completedMonth = all.filter(
+        (a) => a.date.startsWith(monthPrefix) && a.status === 'completed'
+      ).length;
+      const revenueMonth = all
+        .filter(
+          (a) =>
+            a.date.startsWith(monthPrefix) &&
+            ['confirmed', 'in_progress', 'completed'].includes(a.status)
         )
-        .get(`${monthPrefix}%`).total;
-
-      const nextPending = hydrateAppointments(
-        db
-          .prepare(
-            `SELECT * FROM appointments
-             WHERE status = 'pending'
-             ORDER BY date ASC, start_time ASC LIMIT 5`
-          )
-          .all()
-      );
-
-      const nextConfirmed = hydrateAppointments(
-        db
-          .prepare(
-            `SELECT * FROM appointments
-             WHERE status IN ('in_progress', 'confirmed') AND date >= ?
-             ORDER BY CASE status WHEN 'in_progress' THEN 0 ELSE 1 END, date ASC, start_time ASC LIMIT 6`
-          )
-          .all(todayStr)
-      );
+        .reduce((acc, a) => acc + (a.total_price_cents || 0), 0);
 
       return sendJson(res, 200, {
         today: todayStr,
         stats: {
-          pending_count: pendingCount,
-          confirmed_today_count: confirmedTodayCount,
-          upcoming_confirmed_count: upcomingConfirmedCount,
-          completed_month_count: completedMonthCount,
-          revenue_month_cents: revenueMonthCents
+          pending_count: pending.length,
+          confirmed_today_count: confirmedToday,
+          upcoming_confirmed_count: activeConfirmed.length,
+          completed_month_count: completedMonth,
+          revenue_month_cents: revenueMonth
         },
-        next_pending: nextPending,
-        next_confirmed: nextConfirmed
+        next_pending: pending.slice(0, 5),
+        next_confirmed: activeConfirmed.slice(0, 6)
       });
     }
 
@@ -508,42 +442,32 @@ async function handleApi(req, res, urlObj) {
       const status = searchParams.get('status') || 'all';
       const date = searchParams.get('date') || '';
       const search = (searchParams.get('search') || '').trim().toLowerCase();
+      const digits = search.replace(/\D/g, '');
+      const order = { pending: 0, in_progress: 1, confirmed: 2, completed: 3, rejected: 4, cancelled: 4 };
 
-      const where = [];
-      const params = [];
+      const snap = await db.collection('appointments').get();
+      const appointments = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((a) => {
+          if (status === 'closed' && !['rejected', 'cancelled'].includes(a.status)) return false;
+          if (status !== 'all' && status !== 'closed' && a.status !== status) return false;
+          if (date && isValidDateStr(date) && a.date !== date) return false;
+          if (search) {
+            const hit =
+              String(a.client_name || '').toLowerCase().includes(search) ||
+              String(a.code || '').toLowerCase().includes(search) ||
+              (digits && String(a.client_phone_digits || '').includes(digits));
+            if (!hit) return false;
+          }
+          return true;
+        })
+        .sort(
+          (a, b) =>
+            (order[a.status] ?? 9) - (order[b.status] ?? 9) ||
+            (a.date + a.start_time).localeCompare(b.date + b.start_time)
+        );
 
-      if (status && status !== 'all') {
-        if (status === 'closed') {
-          where.push("status IN ('rejected', 'cancelled')");
-        } else {
-          where.push('status = ?');
-          params.push(status);
-        }
-      }
-      if (date && isValidDateStr(date)) {
-        where.push('date = ?');
-        params.push(date);
-      }
-      if (search) {
-        const digits = search.replace(/\D/g, '');
-        if (digits) {
-          where.push('(lower(client_name) LIKE ? OR lower(code) LIKE ? OR client_phone_digits LIKE ?)');
-          params.push(`%${search}%`, `%${search}%`, `%${digits}%`);
-        } else {
-          where.push('(lower(client_name) LIKE ? OR lower(code) LIKE ?)');
-          params.push(`%${search}%`, `%${search}%`);
-        }
-      }
-
-      const sql = `
-        SELECT * FROM appointments
-        ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-        ORDER BY
-          CASE status WHEN 'pending' THEN 0 WHEN 'confirmed' THEN 1 WHEN 'completed' THEN 2 ELSE 3 END,
-          date ASC, start_time ASC
-      `;
-      const rows = db.prepare(sql).all(...params);
-      return sendJson(res, 200, { appointments: hydrateAppointments(rows) });
+      return sendJson(res, 200, { appointments });
     }
 
     if (method === 'POST' && pathname === '/api/admin/appointments') {
@@ -551,14 +475,13 @@ async function handleApi(req, res, urlObj) {
       const clientName = String(body.client_name || '').trim();
       const clientPhone = String(body.client_phone || '').trim();
       const clientPhoneDigits = clientPhone.replace(/\D/g, '');
-      const clientEmail = String(body.client_email || '').trim();
-      const clientNotes = String(body.client_notes || '').trim();
-      const adminNotes = String(body.admin_notes || '').trim();
       const date = String(body.date || '').trim();
       const startTime = String(body.start_time || '').trim();
-      const status = ['confirmed', 'pending'].includes(body.status) ? body.status : 'confirmed';
+      const status = ['confirmed', 'pending', 'in_progress'].includes(body.status)
+        ? body.status
+        : 'confirmed';
       const serviceIds = Array.isArray(body.service_ids)
-        ? body.service_ids.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0)
+        ? body.service_ids.map((s) => String(s).trim()).filter(Boolean)
         : [];
 
       if (clientName.length < 2) return sendJson(res, 400, { error: 'Informe o nome da cliente.' });
@@ -568,10 +491,10 @@ async function handleApi(req, res, urlObj) {
         return sendJson(res, 400, { error: 'Data ou horário inválido.' });
       }
 
-      const placeholders = serviceIds.map(() => '?').join(',');
-      const services = db
-        .prepare(`SELECT * FROM services WHERE id IN (${placeholders})`)
-        .all(...serviceIds);
+      const svcSnaps = await Promise.all(
+        serviceIds.map((id) => db.collection('services').doc(id).get())
+      );
+      const services = svcSnaps.filter((s) => s.exists).map((s) => ({ id: s.id, ...s.data() }));
       if (!services.length) return sendJson(res, 400, { error: 'Serviços inválidos.' });
 
       const totalDuration = services.reduce((acc, s) => acc + s.duration_minutes, 0);
@@ -579,7 +502,7 @@ async function handleApi(req, res, urlObj) {
       const endTime = minutesToTime(timeToMinutes(startTime) + totalDuration);
 
       if (!body.force) {
-        const avail = getAvailableSlots(date, totalDuration, { allowPast: true });
+        const avail = await getAvailableSlots(date, totalDuration, { allowPast: true });
         const fits = avail.open && avail.slots.some((s) => s.start_time === startTime);
         if (!fits) {
           return sendJson(res, 409, {
@@ -588,52 +511,51 @@ async function handleApi(req, res, urlObj) {
         }
       }
 
-      const code = generateBookingCode();
-      const insertRes = db
-        .prepare(
-          `INSERT INTO appointments (
-            code, client_name, client_phone, client_phone_digits, client_email,
-            date, start_time, end_time, total_duration_minutes, total_price_cents,
-            status, client_notes, admin_notes, source
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual')`
-        )
-        .run(
-          code,
-          clientName,
-          clientPhone,
-          clientPhoneDigits,
-          clientEmail,
-          date,
-          startTime,
-          endTime,
-          totalDuration,
-          totalPrice,
-          status,
-          clientNotes,
-          adminNotes
-        );
+      const code = await generateBookingCode();
+      const nowIso = new Date().toISOString();
+      const docRef = db.collection('appointments').doc();
+      const apptData = {
+        code,
+        ownerId: user.uid,
+        ownerEmail: user.email,
+        client_name: clientName,
+        client_phone: clientPhone,
+        client_phone_digits: clientPhoneDigits,
+        client_email: String(body.client_email || '').trim(),
+        date,
+        start_time: startTime,
+        end_time: endTime,
+        total_duration_minutes: totalDuration,
+        total_price_cents: totalPrice,
+        status,
+        client_notes: String(body.client_notes || '').trim(),
+        admin_notes: String(body.admin_notes || '').trim(),
+        source: 'manual',
+        services: services.map((s) => ({
+          service_id: s.id,
+          service_name: s.name,
+          duration_minutes: s.duration_minutes,
+          price_cents: s.price_cents
+        })),
+        created_at: nowIso,
+        updated_at: nowIso
+      };
 
-      const apptId = Number(insertRes.lastInsertRowid);
-      const insertItem = db.prepare(
-        'INSERT INTO appointment_services (appointment_id, service_id, service_name, duration_minutes, price_cents) VALUES (?, ?, ?, ?, ?)'
-      );
-      for (const s of services) {
-        insertItem.run(apptId, s.id, s.name, s.duration_minutes, s.price_cents);
-      }
+      await docRef.set(apptData);
+      await syncTvEntry(docRef.id, apptData);
 
-      const created = hydrateAppointments([
-        db.prepare('SELECT * FROM appointments WHERE id = ?').get(apptId)
-      ])[0];
-      return sendJson(res, 201, { appointment: created });
+      return sendJson(res, 201, { appointment: { id: docRef.id, ...apptData } });
     }
 
-    const apptIdMatch = pathname.match(/^\/api\/admin\/appointments\/(\d+)$/);
+    const apptIdMatch = pathname.match(/^\/api\/admin\/appointments\/([^/]+)$/);
     if (apptIdMatch) {
-      const id = Number(apptIdMatch[1]);
-      const existing = db.prepare('SELECT * FROM appointments WHERE id = ?').get(id);
-      if (!existing) return sendJson(res, 404, { error: 'Agendamento não encontrado.' });
+      const id = decodeURIComponent(apptIdMatch[1]);
+      const ref = db.collection('appointments').doc(id);
+      const snap = await ref.get();
+      if (!snap.exists) return sendJson(res, 404, { error: 'Agendamento não encontrado.' });
 
       if (method === 'PATCH') {
+        const existing = snap.data();
         const body = await readJsonBody(req);
         const allowedStatuses = ['pending', 'confirmed', 'in_progress', 'completed', 'rejected', 'cancelled'];
         const nextStatus =
@@ -644,7 +566,7 @@ async function handleApi(req, res, urlObj) {
             ? body.start_time
             : existing.start_time;
         const nextEnd = minutesToTime(
-          timeToMinutes(nextStart) + existing.total_duration_minutes
+          timeToMinutes(nextStart) + (existing.total_duration_minutes || 30)
         );
         const nextAdminNotes =
           body.admin_notes !== undefined ? String(body.admin_notes).trim() : existing.admin_notes;
@@ -655,7 +577,7 @@ async function handleApi(req, res, urlObj) {
           ['pending', 'confirmed', 'in_progress'].includes(nextStatus);
 
         if ((scheduleChanged || reactivating) && !body.force) {
-          const avail = getAvailableSlots(nextDate, existing.total_duration_minutes, {
+          const avail = await getAvailableSlots(nextDate, existing.total_duration_minutes, {
             excludeAppointmentId: id,
             allowPast: true
           });
@@ -667,88 +589,97 @@ async function handleApi(req, res, urlObj) {
           }
         }
 
-        db.prepare(
-          `UPDATE appointments
-           SET status = ?, date = ?, start_time = ?, end_time = ?, admin_notes = ?, updated_at = datetime('now')
-           WHERE id = ?`
-        ).run(nextStatus, nextDate, nextStart, nextEnd, nextAdminNotes, id);
+        const updated = {
+          ...existing,
+          status: nextStatus,
+          date: nextDate,
+          start_time: nextStart,
+          end_time: nextEnd,
+          admin_notes: nextAdminNotes,
+          updated_at: new Date().toISOString()
+        };
 
-        const updated = hydrateAppointments([
-          db.prepare('SELECT * FROM appointments WHERE id = ?').get(id)
-        ])[0];
-        return sendJson(res, 200, { appointment: updated });
+        await ref.set(updated);
+        await syncTvEntry(id, updated);
+        return sendJson(res, 200, { appointment: { id, ...updated } });
       }
 
       if (method === 'DELETE') {
-        db.prepare('DELETE FROM appointments WHERE id = ?').run(id);
+        await ref.delete();
+        await syncTvEntry(id, null);
         return sendJson(res, 200, { ok: true });
       }
     }
 
-    // --- SERVICES MANAGEMENT ---
+    // --- SERVICES CRUD ---
 
     if (method === 'GET' && pathname === '/api/admin/services') {
-      const services = db.prepare('SELECT * FROM services ORDER BY sort_order ASC, id ASC').all();
+      const snap = await db.collection('services').get();
+      const services = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
       return sendJson(res, 200, { services });
     }
 
     if (method === 'POST' && pathname === '/api/admin/services') {
       const body = await readJsonBody(req);
       const name = String(body.name || '').trim();
-      const category = String(body.category || 'Cabelos').trim();
-      const description = String(body.description || '').trim();
-      const duration = Math.max(15, Number(body.duration_minutes) || 30);
-      const priceCents = Math.max(0, Math.round(Number(body.price_cents) || 0));
-      const active = body.active === false ? 0 : 1;
-
       if (name.length < 2) return sendJson(res, 400, { error: 'Informe o nome do serviço.' });
 
-      const maxOrder = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM services').get().m;
-      const resIns = db
-        .prepare(
-          'INSERT INTO services (name, category, description, duration_minutes, price_cents, active, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)'
-        )
-        .run(name, category, description, duration, priceCents, active, maxOrder + 1);
+      const existingSnap = await db.collection('services').get();
+      const maxOrder = existingSnap.docs.reduce(
+        (m, d) => Math.max(m, Number(d.data().sort_order) || 0),
+        0
+      );
 
-      const service = db.prepare('SELECT * FROM services WHERE id = ?').get(Number(resIns.lastInsertRowid));
-      return sendJson(res, 201, { service });
+      const ref = db.collection('services').doc();
+      const svc = {
+        name,
+        category: String(body.category || 'Cabelos').trim(),
+        description: String(body.description || '').trim(),
+        duration_minutes: Math.max(15, Number(body.duration_minutes) || 30),
+        price_cents: Math.max(0, Math.round(Number(body.price_cents) || 0)),
+        active: body.active !== false,
+        sort_order: maxOrder + 1
+      };
+      await ref.set(svc);
+      return sendJson(res, 201, { service: { id: ref.id, ...svc } });
     }
 
-    const svcMatch = pathname.match(/^\/api\/admin\/services\/(\d+)$/);
+    const svcMatch = pathname.match(/^\/api\/admin\/services\/([^/]+)$/);
     if (svcMatch) {
-      const id = Number(svcMatch[1]);
-      const existing = db.prepare('SELECT * FROM services WHERE id = ?').get(id);
-      if (!existing) return sendJson(res, 404, { error: 'Serviço não encontrado.' });
+      const id = decodeURIComponent(svcMatch[1]);
+      const ref = db.collection('services').doc(id);
+      const snap = await ref.get();
+      if (!snap.exists) return sendJson(res, 404, { error: 'Serviço não encontrado.' });
 
       if (method === 'PUT') {
+        const existing = snap.data();
         const body = await readJsonBody(req);
         const name = body.name !== undefined ? String(body.name).trim() : existing.name;
-        const category = body.category !== undefined ? String(body.category).trim() : existing.category;
-        const description =
-          body.description !== undefined ? String(body.description).trim() : existing.description;
-        const duration =
-          body.duration_minutes !== undefined
-            ? Math.max(15, Number(body.duration_minutes) || existing.duration_minutes)
-            : existing.duration_minutes;
-        const priceCents =
-          body.price_cents !== undefined
-            ? Math.max(0, Math.round(Number(body.price_cents)))
-            : existing.price_cents;
-        const active =
-          body.active !== undefined ? (body.active ? 1 : 0) : existing.active;
-
         if (name.length < 2) return sendJson(res, 400, { error: 'Informe o nome do serviço.' });
 
-        db.prepare(
-          'UPDATE services SET name = ?, category = ?, description = ?, duration_minutes = ?, price_cents = ?, active = ? WHERE id = ?'
-        ).run(name, category, description, duration, priceCents, active, id);
-
-        const service = db.prepare('SELECT * FROM services WHERE id = ?').get(id);
-        return sendJson(res, 200, { service });
+        const updated = {
+          ...existing,
+          name,
+          category: body.category !== undefined ? String(body.category).trim() : existing.category,
+          description: body.description !== undefined ? String(body.description).trim() : existing.description,
+          duration_minutes:
+            body.duration_minutes !== undefined
+              ? Math.max(15, Number(body.duration_minutes) || existing.duration_minutes)
+              : existing.duration_minutes,
+          price_cents:
+            body.price_cents !== undefined
+              ? Math.max(0, Math.round(Number(body.price_cents)))
+              : existing.price_cents,
+          active: body.active !== undefined ? Boolean(body.active) : existing.active
+        };
+        await ref.set(updated);
+        return sendJson(res, 200, { service: { id, ...updated } });
       }
 
       if (method === 'DELETE') {
-        db.prepare('DELETE FROM services WHERE id = ?').run(id);
+        await ref.delete();
         return sendJson(res, 200, { ok: true });
       }
     }
@@ -756,9 +687,18 @@ async function handleApi(req, res, urlObj) {
     // --- SCHEDULE & BLOCKS ---
 
     if (method === 'GET' && pathname === '/api/admin/schedule') {
-      const hours = db.prepare('SELECT * FROM business_hours ORDER BY day_of_week ASC').all();
-      const blocks = db.prepare('SELECT * FROM blocked_slots ORDER BY date ASC, start_time ASC').all();
-      const settings = getSettingsMap();
+      const [settings, hoursSnap, blocksSnap] = await Promise.all([
+        getSettings(),
+        db.collection('business_hours').get(),
+        db.collection('blocked_slots').get()
+      ]);
+      const hours = hoursSnap.docs
+        .map((d) => d.data())
+        .sort((a, b) => a.day_of_week - b.day_of_week);
+      const blocks = blocksSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (a.date + (a.start_time || '')).localeCompare(b.date + (b.start_time || '')));
+
       return sendJson(res, 200, {
         hours,
         blocks,
@@ -768,42 +708,37 @@ async function handleApi(req, res, urlObj) {
 
     if (method === 'PUT' && pathname === '/api/admin/schedule/hours') {
       const body = await readJsonBody(req);
+      const batch = db.batch();
       if (Array.isArray(body.hours)) {
-        const stmt = db.prepare(
-          `UPDATE business_hours
-           SET is_open = ?, open_time = ?, close_time = ?, break_start = ?, break_end = ?
-           WHERE day_of_week = ?`
-        );
         for (const h of body.hours) {
           const dow = Number(h.day_of_week);
           if (dow < 0 || dow > 6) continue;
-          stmt.run(
-            h.is_open ? 1 : 0,
-            h.open_time || '09:00',
-            h.close_time || '19:00',
-            h.break_start || null,
-            h.break_end || null,
-            dow
-          );
+          batch.set(db.collection('business_hours').doc(String(dow)), {
+            day_of_week: dow,
+            is_open: Boolean(h.is_open),
+            open_time: h.open_time || '09:00',
+            close_time: h.close_time || '19:00',
+            break_start: h.break_start || '',
+            break_end: h.break_end || ''
+          });
         }
       }
       if (body.slot_interval_minutes) {
-        const val = String(Math.max(15, Math.min(60, Number(body.slot_interval_minutes) || 30)));
-        db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(
-          'slot_interval_minutes',
-          val
-        );
+        const val = Math.max(15, Math.min(60, Number(body.slot_interval_minutes) || 30));
+        batch.set(db.collection('settings').doc('public'), { slot_interval_minutes: val }, { merge: true });
       }
-      const hours = db.prepare('SELECT * FROM business_hours ORDER BY day_of_week ASC').all();
+      await batch.commit();
+      const snap = await db.collection('business_hours').get();
+      const hours = snap.docs.map((d) => d.data()).sort((a, b) => a.day_of_week - b.day_of_week);
       return sendJson(res, 200, { hours });
     }
 
     if (method === 'POST' && pathname === '/api/admin/schedule/blocks') {
       const body = await readJsonBody(req);
       const date = String(body.date || '').trim();
-      const allDay = body.all_day !== false ? 1 : 0;
-      const startTime = allDay ? null : String(body.start_time || '').trim();
-      const endTime = allDay ? null : String(body.end_time || '').trim();
+      const allDay = body.all_day !== false;
+      const startTime = allDay ? '' : String(body.start_time || '').trim();
+      const endTime = allDay ? '' : String(body.end_time || '').trim();
       const reason = String(body.reason || '').trim();
 
       if (!isValidDateStr(date)) return sendJson(res, 400, { error: 'Data inválida.' });
@@ -815,30 +750,29 @@ async function handleApi(req, res, urlObj) {
         }
       }
 
-      const ins = db
-        .prepare(
-          'INSERT INTO blocked_slots (date, all_day, start_time, end_time, reason) VALUES (?, ?, ?, ?, ?)'
-        )
-        .run(date, allDay, startTime, endTime, reason);
-      const block = db.prepare('SELECT * FROM blocked_slots WHERE id = ?').get(Number(ins.lastInsertRowid));
-      return sendJson(res, 201, { block });
+      const ref = db.collection('blocked_slots').doc();
+      const block = { date, all_day: allDay, start_time: startTime, end_time: endTime, reason };
+      await ref.set(block);
+      return sendJson(res, 201, { block: { id: ref.id, ...block } });
     }
 
-    const blockMatch = pathname.match(/^\/api\/admin\/schedule\/blocks\/(\d+)$/);
+    const blockMatch = pathname.match(/^\/api\/admin\/schedule\/blocks\/([^/]+)$/);
     if (method === 'DELETE' && blockMatch) {
-      db.prepare('DELETE FROM blocked_slots WHERE id = ?').run(Number(blockMatch[1]));
+      await db.collection('blocked_slots').doc(decodeURIComponent(blockMatch[1])).delete();
       return sendJson(res, 200, { ok: true });
     }
 
-    // --- SETTINGS ---
+    // --- SETTINGS & AUTHORIZED ADMIN EMAILS ---
 
     if (method === 'GET' && pathname === '/api/admin/settings') {
-      return sendJson(res, 200, { settings: getSettingsMap() });
+      const [settings, adminEmails] = await Promise.all([getSettings(), getAdminEmails()]);
+      return sendJson(res, 200, { settings, admin_emails: adminEmails });
     }
 
     if (method === 'PUT' && pathname === '/api/admin/settings') {
       const body = await readJsonBody(req);
-      const allowedKeys = [
+      const patch = {};
+      const stringKeys = [
         'salon_name',
         'salon_tagline',
         'salon_phone',
@@ -846,22 +780,42 @@ async function handleApi(req, res, urlObj) {
         'salon_instagram',
         'salon_address',
         'salon_bio',
-        'require_approval',
         'cancellation_policy',
         'tv_theme',
         'tv_density',
         'tv_scope',
-        'tv_show_pending',
-        'tv_rotate_seconds',
         'tv_message'
       ];
-      const stmt = db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)');
-      for (const k of allowedKeys) {
-        if (body[k] !== undefined) {
-          stmt.run(k, String(body[k]).trim());
-        }
+      for (const k of stringKeys) {
+        if (body[k] !== undefined) patch[k] = String(body[k]).trim();
       }
-      return sendJson(res, 200, { settings: getSettingsMap() });
+      if (body.require_approval !== undefined) {
+        patch.require_approval = body.require_approval === true || body.require_approval === 'true';
+      }
+      if (body.tv_show_pending !== undefined) {
+        patch.tv_show_pending = body.tv_show_pending === true || body.tv_show_pending === 'true';
+      }
+      if (body.tv_rotate_seconds !== undefined) {
+        patch.tv_rotate_seconds = Math.max(5, Math.min(60, Number(body.tv_rotate_seconds) || 12));
+      }
+
+      if (Object.keys(patch).length > 0) {
+        await db.collection('settings').doc('public').set(patch, { merge: true });
+      }
+
+      if (Array.isArray(body.admin_emails)) {
+        const cleaned = [
+          ...new Set([
+            DEFAULT_ADMIN_EMAIL,
+            user.email,
+            ...body.admin_emails.map((e) => String(e || '').trim().toLowerCase()).filter((e) => e.includes('@'))
+          ])
+        ];
+        await db.collection('private_config').doc('admins').set({ admin_emails: cleaned });
+      }
+
+      const [settings, adminEmails] = await Promise.all([getSettings(), getAdminEmails()]);
+      return sendJson(res, 200, { settings, admin_emails: adminEmails });
     }
   }
 
@@ -875,6 +829,15 @@ const server = http.createServer(async (req, res) => {
       urlObj.pathname = urlObj.pathname.slice('/admin'.length);
     }
     if (urlObj.pathname.startsWith('/api/')) {
+      const corsHeaders = getCorsHeaders(req);
+      for (const [k, v] of Object.entries(corsHeaders)) {
+        res.setHeader(k, v);
+      }
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
       await handleApi(req, res, urlObj);
       return;
     }
@@ -891,6 +854,6 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, '0.0.0.0', () => {
+server.listen(PORT, HOST, () => {
   console.log(`Salão da Josy rodando em http://localhost:${PORT}`);
 });

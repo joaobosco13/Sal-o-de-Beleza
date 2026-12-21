@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Painel da Josy — Gestão do Salão</title>
-  <meta name="description" content="Painel administrativo do Salão da Josy para liberação de agendamentos, gestão de serviços e controle de horários." />
+  <meta name="description" content="Painel administrativo do Salão da Josy para liberação de agendamentos, gestão de serviços, controle de horários e Painel TV." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -12,39 +12,32 @@
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
 </head>
 <body>
-  <!-- Login View -->
+  <!-- Login View (Google Sign-In) -->
   <section id="login-view" class="login-page">
     <div class="login-card">
       <p class="eyebrow">Área Exclusiva</p>
       <h1 style="font-size: 2.3rem; margin-bottom: 8px;">Painel da Josy</h1>
       <p style="color: var(--ink-muted); margin: 0 0 24px; font-size: 0.92rem;">
-        Acesse para liberar agendamentos, acompanhar sua agenda e gerenciar serviços.
+        Entre com sua conta Google autorizada para liberar agendamentos, controlar a TV do salão e gerenciar serviços.
       </p>
 
       <div id="login-error" class="alert alert-error hidden"></div>
-
-      <form id="login-form" class="form-grid" novalidate>
-        <div class="form-field full">
-          <label for="login-email">E-mail</label>
-          <input id="login-email" type="email" class="input" value="josy@salaodajosy.com" required />
-        </div>
-        <div class="form-field full">
-          <label for="login-password">Senha</label>
-          <input id="login-password" type="password" class="input" value="josy2026" placeholder="Digite sua senha" required />
-        </div>
-        <div class="form-field full">
-          <button type="submit" class="btn btn-primary" id="login-submit-btn" style="width: 100%; padding: 13px;">
-            Entrar no painel
-          </button>
-        </div>
-      </form>
-
-      <div class="info-note" style="margin-top: 20px;">
-        <strong>Primeiro acesso:</strong> <code>josy@salaodajosy.com</code> · senha <code>josy2026</code><br />
-        Você pode alterar a senha a qualquer momento em <em>Configurações</em>.
+      <div id="login-standalone-fallback" class="info-note hidden" style="margin-bottom: 16px;">
+        Não foi possível abrir o pop-up aqui.
+        <a id="login-standalone-link" href="#" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 700; text-decoration: underline;">
+          Abrir no navegador para entrar com o Google ↗
+        </a>
       </div>
 
-      <div style="margin-top: 18px; text-align: center;">
+      <button type="button" class="btn btn-primary" id="google-login-btn" style="width: 100%; padding: 14px;">
+        Entrar com Google
+      </button>
+
+      <button type="button" class="btn btn-soft btn-sm hidden" id="switch-account-btn" style="width: 100%; margin-top: 10px;">
+        Sair e escolher outra conta Google
+      </button>
+
+      <div style="margin-top: 22px; text-align: center;">
         <a href="./index.html" style="font-size: 0.86rem; color: var(--accent); font-weight: 600;">← Voltar para o site das clientes</a>
       </div>
     </div>
@@ -187,7 +180,7 @@
               <div>
                 <h3>Pré-visualização ao vivo (16:9)</h3>
                 <p style="margin: 4px 0 0; font-size: 0.85rem; color: var(--ink-muted);">
-                  Projetado para TVs widescreen: exibe até 24 clientes simultâneos por página com rotação automática e sem expor telefone ou valores.
+                  Projetado para TVs widescreen: exibe até 24 clientes simultâneos por página com rotação automática e atualização em tempo real, sem expor telefone ou valores.
                 </p>
               </div>
               <button type="button" class="btn btn-soft btn-xs" id="refresh-tv-preview-btn">Atualizar prévia</button>
@@ -202,7 +195,7 @@
           <div class="card">
             <h3 style="margin-bottom: 6px;">Personalizar exibição na TV</h3>
             <p style="margin: 0 0 18px; font-size: 0.86rem; color: var(--ink-muted);">
-              Qualquer alteração salva aqui atualiza automaticamente a TV do salão em poucos segundos.
+              Qualquer alteração salva aqui atualiza automaticamente a TV do salão em tempo real.
             </p>
             <form id="tv-settings-form" class="form-grid">
               <div class="form-field">
@@ -402,24 +395,11 @@
                 </label>
               </div>
               <div class="form-field full">
-                <button type="submit" class="btn btn-primary btn-sm" style="width: fit-content;">Salvar configurações</button>
-              </div>
-            </form>
-          </div>
-
-          <div class="card">
-            <h3 style="margin-bottom: 14px;">Alterar senha do painel</h3>
-            <form id="password-form" class="form-grid">
-              <div class="form-field">
-                <label for="pwd-current">Senha atual</label>
-                <input id="pwd-current" type="password" class="input" required />
-              </div>
-              <div class="form-field">
-                <label for="pwd-new">Nova senha (mín. 6 caracteres)</label>
-                <input id="pwd-new" type="password" class="input" minlength="6" required />
+                <label for="set-admin-emails">Contas Google autorizadas no Painel (uma por linha)</label>
+                <textarea id="set-admin-emails" class="input" placeholder="josy@gmail.com"></textarea>
               </div>
               <div class="form-field full">
-                <button type="submit" class="btn btn-dark btn-sm" style="width: fit-content;">Atualizar senha</button>
+                <button type="submit" class="btn btn-primary btn-sm" style="width: fit-content;">Salvar configurações</button>
               </div>
             </form>
           </div>
@@ -511,7 +491,7 @@
           </label>
         </div>
         <div class="form-field full">
-          <label for="e-admin-notes">Mensagem da Josy para a cliente (aparece na consulta dela)</label>
+          <label for="e-admin-notes">Mensagem da Josy para a cliente (aparece em Meus Agendamentos)</label>
           <textarea id="e-admin-notes" class="input" placeholder="Ex.: Horário liberado! Te espero com um café fresquinho."></textarea>
         </div>
         <div class="form-field full" style="display: flex; justify-content: flex-end; gap: 10px; flex-direction: row;">
@@ -572,7 +552,7 @@
     </div>
   </div>
 
-  <script src="./static-api.js"></script>
+  <script src="./firebase-sdk.js"></script>
   <script src="./shared.js"></script>
   <script src="./admin.js"></script>
 </body>

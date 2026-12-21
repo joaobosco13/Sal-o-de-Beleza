@@ -90,70 +90,34 @@ window.JosyUtils = (() => {
     }, 3400);
   }
 
-  let memoryToken = '';
-
-  function getAuthToken() {
-    if (memoryToken) return memoryToken;
-    try {
-      return window.sessionStorage.getItem('josy_admin_token') || '';
-    } catch {
-      return '';
-    }
-  }
-
-  function setAuthToken(token) {
-    memoryToken = token || '';
-    try {
-      if (token) window.sessionStorage.setItem('josy_admin_token', token);
-      else window.sessionStorage.removeItem('josy_admin_token');
-    } catch {
-      // ignore storage errors in restricted iframes
-    }
-  }
+  const CLOUD_API_ORIGIN = 'https://salao-da-josy-399664667228.us-east1.run.app';
 
   function resolveApiUrl(url) {
     if (/^https?:\/\//.test(url)) return url;
+    if (window.location.hostname.endsWith('github.io')) {
+      const normalized = url.startsWith('/') ? url : `/${url.replace(/^\.\//, '')}`;
+      return `${CLOUD_API_ORIGIN}${normalized}`;
+    }
     return url.startsWith('/') ? `.${url}` : url;
   }
 
-  let staticMode =
-    window.location.protocol === 'file:' ||
-    window.location.hostname.endsWith('github.io');
-
   async function api(url, options = {}) {
-    if (staticMode && window.JosyStaticApi) {
-      return window.JosyStaticApi.request(url, options);
-    }
-
     const headers = {
       'Content-Type': 'application/json',
       ...(options.headers || {})
     };
-    const token = getAuthToken();
-    if (token && !headers.Authorization) {
-      headers.Authorization = `Bearer ${token}`;
-    }
 
-    let res;
-    try {
-      res = await fetch(resolveApiUrl(url), {
-        credentials: 'same-origin',
-        ...options,
-        headers
-      });
-    } catch (networkErr) {
-      if (window.JosyStaticApi) {
-        staticMode = true;
-        return window.JosyStaticApi.request(url, options);
+    if (window.JosyFirebase && !headers.Authorization) {
+      const token = await window.JosyFirebase.getIdToken();
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
       }
-      throw networkErr;
     }
 
-    const contentType = res.headers.get('content-type') || '';
-    if (!contentType.includes('application/json') && window.JosyStaticApi) {
-      staticMode = true;
-      return window.JosyStaticApi.request(url, options);
-    }
+    const res = await fetch(resolveApiUrl(url), {
+      ...options,
+      headers
+    });
 
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -178,8 +142,6 @@ window.JosyUtils = (() => {
     statusBadge,
     buildWhatsAppUrl,
     showToast,
-    getAuthToken,
-    setAuthToken,
     api
   };
 })();

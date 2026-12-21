@@ -14,7 +14,11 @@
     api
   } = window.JosyUtils;
 
+  const fb = window.JosyFirebase;
+
   const state = {
+    user: null,
+    unsubMine: null,
     settings: {},
     services: [],
     businessHours: [],
@@ -24,6 +28,7 @@
     selectedDate: null,
     slots: [],
     selectedSlot: null,
+    cancelTargetId: null,
     cancelTargetCode: null
   };
 
@@ -69,14 +74,12 @@
 
     const hoursList = document.getElementById('about-hours-list');
     const ordered = [1, 2, 3, 4, 5, 6, 0].map((dow) =>
-      state.businessHours.find((h) => h.day_of_week === dow)
+      state.businessHours.find((h) => Number(h.day_of_week) === dow)
     );
     hoursList.innerHTML = ordered
       .filter(Boolean)
       .map((h) => {
-        const label = h.is_open
-          ? `${h.open_time} às ${h.close_time}`
-          : 'Fechado';
+        const label = h.is_open ? `${h.open_time} às ${h.close_time}` : 'Fechado';
         return `<li><span>${DAYS_PT[h.day_of_week]}</span><span>${label}</span></li>`;
       })
       .join('');
@@ -90,12 +93,12 @@
     }
 
     const policyNote = document.getElementById('approval-policy-note');
-    if (s.require_approval === 'false') {
+    if (s.require_approval === false) {
       policyNote.textContent =
-        'Seu agendamento é confirmado imediatamente após o envio e você recebe um código de acompanhamento.';
+        'Seu agendamento é confirmado imediatamente após o envio e você acompanha tudo em tempo real.';
     } else {
       policyNote.textContent =
-        'Os agendamentos passam pela liberação da Josy para garantir atenção exclusiva. Você receberá um código para acompanhar a confirmação em tempo real.';
+        'Os agendamentos passam pela liberação da Josy para garantir atenção exclusiva. Você acompanha a confirmação em tempo real na área Meus Agendamentos.';
     }
   }
 
@@ -152,7 +155,7 @@
             <button
               type="button"
               class="btn btn-sm ${selected ? 'btn-primary' : 'btn-outline'}"
-              data-toggle-service="${s.id}"
+              data-toggle-service="${escapeHtml(s.id)}"
             >
               ${selected ? 'Selecionado ✓' : 'Agendar'}
             </button>
@@ -163,7 +166,7 @@
 
     container.querySelectorAll('[data-toggle-service]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const id = Number(btn.dataset.toggleService);
+        const id = btn.dataset.toggleService;
         const wasSelected = state.selectedServiceIds.has(id);
         toggleServiceSelection(id);
         if (!wasSelected) {
@@ -181,7 +184,7 @@
         const checked = state.selectedServiceIds.has(s.id);
         return `
         <label class="quick-service-option ${checked ? 'checked' : ''}">
-          <input type="checkbox" value="${s.id}" ${checked ? 'checked' : ''} />
+          <input type="checkbox" value="${escapeHtml(s.id)}" ${checked ? 'checked' : ''} />
           <div class="quick-service-info">
             <strong>${escapeHtml(s.name)}</strong>
             <span>${formatDuration(s.duration_minutes)} · ${formatBRL(s.price_cents)}</span>
@@ -192,7 +195,7 @@
 
     container.querySelectorAll('input[type="checkbox"]').forEach((input) => {
       input.addEventListener('change', () => {
-        toggleServiceSelection(Number(input.value));
+        toggleServiceSelection(input.value);
       });
     });
   }
@@ -374,12 +377,107 @@
     `;
   }
 
+  function showStandaloneFallback(url) {
+    const box = document.getElementById('booking-standalone-fallback');
+    const link = document.getElementById('booking-standalone-link');
+    if (link) link.href = url || fb.getStandaloneUrl();
+    if (box) box.classList.remove('hidden');
+  }
+
+  function renderClientAuthUI() {
+    const banner = document.getElementById('client-auth-banner');
+    const authActions = document.getElementById('my-appts-auth-actions');
+    const subtitle = document.getElementById('my-appts-subtitle');
+    const resultsBox = document.getElementById('lookup-results');
+    const nameInput = document.getElementById('client-name');
+    const emailInput = document.getElementById('client-email');
+
+    if (state.user) {
+      banner.classList.remove('hidden');
+      banner.innerHTML = `Conectada como <strong>${escapeHtml(state.user.displayName || state.user.email)}</strong> (${escapeHtml(state.user.email)}).`;
+      if (nameInput && !nameInput.value && state.user.displayName) {
+        nameInput.value = state.user.displayName;
+      }
+      if (emailInput && !emailInput.value && state.user.email) {
+        emailInput.value = state.user.email;
+      }
+      subtitle.textContent = `Acompanhamento em tempo real da conta ${state.user.email}.`;
+      authActions.innerHTML = `<button type="button" class="btn btn-outline btn-xs" id="client-signout-btn">Trocar conta</button>`;
+      document.getElementById('client-signout-btn').addEventListener('click', async () => {
+        await fb.signOutUser();
+        showToast('Você saiu da sua conta.');
+      });
+    } else {
+      banner.classList.add('hidden');
+      subtitle.textContent =
+        'Entre com sua conta Google para acompanhar em tempo real quando a Josy liberar ou chamar o seu horário.';
+      authActions.innerHTML = `<button type="button" class="btn btn-dark btn-sm" id="client-signin-btn">Entrar com Google</button>`;
+      document.getElementById('client-signin-btn').addEventListener('click', async () => {
+        try {
+          await fb.signInWithGoogle();
+        } catch (err) {
+          showToast(err.message, 'error');
+          if (err.needsStandaloneBrowser) showStandaloneFallback(err.standaloneUrl);
+        }
+      });
+      resultsBox.innerHTML =
+        '<div class="empty-state">Faça login com o Google acima para visualizar e gerenciar seus agendamentos em tempo real.</div>';
+    }
+  }
+
+  function renderMyAppointments(appointments) {
+    const resultsBox = document.getElementById('lookup-results');
+    if (!appointments.length) {
+      resultsBox.innerHTML =
+        '<div class="empty-state">Você ainda não possui agendamentos registrados nesta conta.</div>';
+      return;
+    }
+
+    resultsBox.innerHTML = appointments
+      .map((a) => {
+        const svcs = (a.services || []).map((s) => s.service_name || s).join(' · ');
+        const canCancel = ['pending', 'confirmed'].includes(a.status);
+        return `
+        <div class="appt-card">
+          <div class="appt-card-top">
+            <div>
+              <strong>${escapeHtml(a.code)}</strong> — ${escapeHtml(a.client_name)}
+              <div style="font-size: 0.88rem; color: var(--ink-muted); margin-top: 2px;">${escapeHtml(svcs)}</div>
+            </div>
+            ${statusBadge(a.status)}
+          </div>
+          <div class="appt-meta">
+            <span><strong>Data:</strong> ${formatDateBR(a.date)}</span>
+            <span><strong>Horário:</strong> ${a.start_time} às ${a.end_time}</span>
+            <span><strong>Valor:</strong> ${formatBRL(a.total_price_cents)}</span>
+          </div>
+          ${
+            a.admin_notes
+              ? `<div class="admin-reply-note"><strong>Mensagem da Josy:</strong> ${escapeHtml(a.admin_notes)}</div>`
+              : ''
+          }
+          ${
+            canCancel
+              ? `<div><button type="button" class="btn btn-danger-outline btn-xs" data-cancel-id="${escapeHtml(a.id)}" data-cancel-code="${escapeHtml(a.code)}">Cancelar agendamento</button></div>`
+              : ''
+          }
+        </div>`;
+      })
+      .join('');
+
+    resultsBox.querySelectorAll('[data-cancel-id]').forEach((btn) => {
+      btn.addEventListener('click', () =>
+        openCancelModal(btn.dataset.cancelId, btn.dataset.cancelCode)
+      );
+    });
+  }
+
   function showBookingConfirmation(appt) {
     document.getElementById('booking-form-wrapper').classList.add('hidden');
     const box = document.getElementById('booking-confirmation');
     box.classList.remove('hidden');
 
-    const serviceNames = appt.services.map((s) => s.service_name).join(', ');
+    const serviceNames = (appt.services || []).map((s) => s.service_name || s).join(', ');
     const waMessage = `Olá Josy! Acabei de solicitar um agendamento pelo site.\nCódigo: ${appt.code}\nCliente: ${appt.client_name}\nServiços: ${serviceNames}\nData: ${formatDateBR(appt.date)} às ${appt.start_time}`;
     const waHref = buildWhatsAppUrl(
       state.settings.salon_whatsapp || state.settings.salon_phone,
@@ -394,7 +492,7 @@
       <p style="color: var(--ink-muted); margin-top: 10px;">
         ${
           isPending
-            ? 'Seu pedido já apareceu no painel da Josy. Assim que ela liberar o horário, o status será atualizado automaticamente na consulta abaixo.'
+            ? 'Seu pedido já apareceu no painel da Josy. Assim que ela liberar o horário, o status será atualizado automaticamente em Meus Agendamentos.'
             : 'Seu atendimento foi confirmado automaticamente em nossa agenda.'
         }
       </p>
@@ -426,9 +524,9 @@
         <a href="${waHref}" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
           Avisar a Josy no WhatsApp
         </a>
-        <button type="button" class="btn btn-outline" id="track-now-btn">
-          Acompanhar status
-        </button>
+        <a href="#consultar" class="btn btn-outline">
+          Ver em Meus Agendamentos
+        </a>
         <button type="button" class="btn btn-soft" id="new-booking-btn">
           Novo agendamento
         </button>
@@ -444,18 +542,13 @@
       }
     });
 
-    document.getElementById('track-now-btn').addEventListener('click', () => {
-      document.getElementById('lookup-query').value = appt.code;
-      document.getElementById('consultar').scrollIntoView({ behavior: 'smooth' });
-      runLookup(appt.code);
-    });
-
     document.getElementById('new-booking-btn').addEventListener('click', async () => {
       state.selectedServiceIds.clear();
       state.selectedSlot = null;
       document.getElementById('booking-form').reset();
       box.classList.add('hidden');
       document.getElementById('booking-form-wrapper').classList.remove('hidden');
+      renderClientAuthUI();
       renderServicesCatalog();
       renderBookingChecklist();
       renderSummary();
@@ -467,6 +560,7 @@
     e.preventDefault();
     const errBox = document.getElementById('booking-error');
     errBox.classList.add('hidden');
+    document.getElementById('booking-standalone-fallback').classList.add('hidden');
 
     const serviceIds = Array.from(state.selectedServiceIds);
     if (!serviceIds.length) {
@@ -485,12 +579,30 @@
     const clientEmail = document.getElementById('client-email').value.trim();
     const clientNotes = document.getElementById('client-notes').value.trim();
 
+    if (clientName.length < 2) {
+      errBox.textContent = 'Informe seu nome completo.';
+      errBox.classList.remove('hidden');
+      return;
+    }
+    if (clientPhone.replace(/\D/g, '').length < 10) {
+      errBox.textContent = 'Informe um número de WhatsApp/telefone válido com DDD.';
+      errBox.classList.remove('hidden');
+      return;
+    }
+
     const btn = document.getElementById('submit-booking-btn');
     btn.disabled = true;
-    btn.textContent = 'Enviando solicitação...';
+    btn.textContent = 'Confirmando sua conta...';
 
     try {
-      const { appointment } = await api('/api/public/appointments', {
+      // Deferred Google Sign-In on save (no login wall on page load)
+      if (!fb.auth.currentUser) {
+        const res = await fb.signInWithGoogle();
+        if (res?.redirected) return;
+      }
+
+      btn.textContent = 'Enviando solicitação...';
+      const { appointment } = await api('/api/appointments', {
         method: 'POST',
         body: JSON.stringify({
           client_name: clientName,
@@ -507,6 +619,9 @@
     } catch (err) {
       errBox.textContent = err.message;
       errBox.classList.remove('hidden');
+      if (err.needsStandaloneBrowser) {
+        showStandaloneFallback(err.standaloneUrl);
+      }
       if (err.status === 409) {
         state.selectedSlot = null;
         await loadSlotsForDate(state.selectedDate);
@@ -518,64 +633,8 @@
     }
   }
 
-  async function runLookup(query) {
-    const errBox = document.getElementById('lookup-error');
-    const resultsBox = document.getElementById('lookup-results');
-    errBox.classList.add('hidden');
-    resultsBox.innerHTML = '';
-
-    try {
-      const { appointments } = await api(
-        `/api/public/appointments/lookup?query=${encodeURIComponent(query)}`
-      );
-      if (!appointments.length) {
-        resultsBox.innerHTML =
-          '<div class="empty-state">Nenhum agendamento encontrado para este código ou telefone.</div>';
-        return;
-      }
-
-      resultsBox.innerHTML = appointments
-        .map((a) => {
-          const svcs = a.services.map((s) => s.service_name).join(' · ');
-          const canCancel = ['pending', 'confirmed'].includes(a.status);
-          return `
-          <div class="appt-card">
-            <div class="appt-card-top">
-              <div>
-                <strong>${escapeHtml(a.code)}</strong> — ${escapeHtml(a.client_name)}
-                <div style="font-size: 0.88rem; color: var(--ink-muted); margin-top: 2px;">${escapeHtml(svcs)}</div>
-              </div>
-              ${statusBadge(a.status)}
-            </div>
-            <div class="appt-meta">
-              <span><strong>Data:</strong> ${formatDateBR(a.date)}</span>
-              <span><strong>Horário:</strong> ${a.start_time} às ${a.end_time}</span>
-              <span><strong>Valor:</strong> ${formatBRL(a.total_price_cents)}</span>
-            </div>
-            ${
-              a.admin_notes
-                ? `<div class="admin-reply-note"><strong>Mensagem da Josy:</strong> ${escapeHtml(a.admin_notes)}</div>`
-                : ''
-            }
-            ${
-              canCancel
-                ? `<div><button type="button" class="btn btn-danger-outline btn-xs" data-cancel-code="${escapeHtml(a.code)}">Cancelar agendamento</button></div>`
-                : ''
-            }
-          </div>`;
-        })
-        .join('');
-
-      resultsBox.querySelectorAll('[data-cancel-code]').forEach((btn) => {
-        btn.addEventListener('click', () => openCancelModal(btn.dataset.cancelCode));
-      });
-    } catch (err) {
-      errBox.textContent = err.message;
-      errBox.classList.remove('hidden');
-    }
-  }
-
-  function openCancelModal(code) {
+  function openCancelModal(id, code) {
+    state.cancelTargetId = id;
     state.cancelTargetCode = code;
     document.getElementById('cancel-modal-code').textContent = code;
     document.getElementById('cancel-modal-error').classList.add('hidden');
@@ -585,6 +644,7 @@
 
   function closeCancelModal() {
     document.getElementById('cancel-modal').classList.add('hidden');
+    state.cancelTargetId = null;
     state.cancelTargetCode = null;
   }
 
@@ -594,35 +654,47 @@
     });
 
     document.getElementById('booking-form').addEventListener('submit', handleBookingSubmit);
-
-    document.getElementById('lookup-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const q = document.getElementById('lookup-query').value.trim();
-      if (q) runLookup(q);
-    });
-
     document.getElementById('close-cancel-modal').addEventListener('click', closeCancelModal);
     document.getElementById('cancel-modal-dismiss').addEventListener('click', closeCancelModal);
+
     document.getElementById('cancel-modal-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const errBox = document.getElementById('cancel-modal-error');
       errBox.classList.add('hidden');
-      const phone = document.getElementById('cancel-phone-last4').value.trim();
       const reason = document.getElementById('cancel-reason').value.trim();
 
       try {
-        await api(`/api/public/appointments/${encodeURIComponent(state.cancelTargetCode)}/cancel`, {
+        await api(`/api/appointments/${encodeURIComponent(state.cancelTargetId)}/cancel`, {
           method: 'POST',
-          body: JSON.stringify({ phone, reason })
+          body: JSON.stringify({ reason })
         });
         showToast('Agendamento cancelado e horário liberado.');
         closeCancelModal();
-        const q = document.getElementById('lookup-query').value.trim();
-        if (q) runLookup(q);
         await refreshCalendarAndSlots();
       } catch (err) {
         errBox.textContent = err.message;
         errBox.classList.remove('hidden');
+      }
+    });
+
+    // Gate client appointments real-time listener strictly inside onAuthStateChanged
+    fb.onAuthStateChanged((user) => {
+      state.user = user;
+      if (state.unsubMine) {
+        state.unsubMine();
+        state.unsubMine = null;
+      }
+      renderClientAuthUI();
+      if (user) {
+        state.unsubMine = fb.subscribeMyAppointments(
+          user.uid,
+          (list) => renderMyAppointments(list),
+          (errInfo) => {
+            const box = document.getElementById('lookup-error');
+            box.textContent = errInfo?.error || 'Não foi possível carregar seus agendamentos.';
+            box.classList.remove('hidden');
+          }
+        );
       }
     });
 

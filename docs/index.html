@@ -22,7 +22,7 @@
       <nav class="nav-links" aria-label="Navegação principal">
         <a href="#servicos">Serviços</a>
         <a href="#agendar">Agendar</a>
-        <a href="#consultar">Meu Agendamento</a>
+        <a href="#consultar">Meus Agendamentos</a>
         <a href="#sobre">O Salão</a>
       </nav>
 
@@ -102,7 +102,7 @@
             <p class="eyebrow">Agendamento Online</p>
             <h2>Reserve o seu horário</h2>
             <p class="section-desc">
-              Selecione os serviços desejados, escolha a data e um horário livre. Após o envio, a Josy revisa e libera seu agendamento no painel.
+              Selecione os serviços desejados, escolha a data e um horário livre. Ao enviar, você entra rapidamente com sua conta Google para confirmar e acompanhar a liberação pela Josy.
             </p>
           </div>
         </div>
@@ -136,7 +136,14 @@
                   <span class="step-number">3</span>
                   <h3>Seus dados</h3>
                 </div>
+                <div id="client-auth-banner" class="info-note hidden" style="margin: 0 0 14px;"></div>
                 <div id="booking-error" class="alert alert-error hidden"></div>
+                <div id="booking-standalone-fallback" class="info-note hidden" style="margin-bottom: 14px;">
+                  Não foi possível abrir o pop-up aqui.
+                  <a id="booking-standalone-link" href="#" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 700; text-decoration: underline;">
+                    Abrir no navegador para entrar com o Google ↗
+                  </a>
+                </div>
                 <form id="booking-form" class="form-grid" novalidate>
                   <div class="form-field">
                     <label for="client-name">Nome completo *</label>
@@ -173,36 +180,29 @@
             <h3>Seu atendimento</h3>
             <div id="summary-content"></div>
             <div class="info-note" id="approval-policy-note">
-              Os agendamentos passam pela confirmação da Josy para garantir atenção exclusiva. Você receberá um código para acompanhar a liberação em tempo real.
+              Os agendamentos passam pela liberação da Josy para garantir atenção exclusiva. Você acompanha a confirmação em tempo real na área Meus Agendamentos.
             </div>
           </aside>
         </div>
       </div>
     </section>
 
-    <!-- Client Booking Lookup -->
+    <!-- Client Real-Time Appointments -->
     <section class="section section-tinted" id="consultar">
       <div class="container">
         <div class="card" style="max-width: 820px; margin-inline: auto;">
-          <p class="eyebrow">Acompanhamento</p>
-          <h2 style="font-size: clamp(1.7rem, 3vw, 2.3rem);">Consultar meu agendamento</h2>
-          <p style="color: var(--ink-muted); margin: 8px 0 20px;">
-            Digite seu <strong>código de agendamento</strong> (ex.: <code>JOSY-4821</code>) ou o seu <strong>WhatsApp</strong> para verificar se a Josy já liberou o seu horário.
-          </p>
+          <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px;">
+            <div>
+              <p class="eyebrow">Acompanhamento ao vivo</p>
+              <h2 style="font-size: clamp(1.7rem, 3vw, 2.3rem);">Meus agendamentos</h2>
+              <p style="color: var(--ink-muted); margin: 8px 0 18px;" id="my-appts-subtitle">
+                Entre com sua conta Google para acompanhar em tempo real quando a Josy liberar ou chamar o seu horário.
+              </p>
+            </div>
+            <div id="my-appts-auth-actions"></div>
+          </div>
 
-          <form id="lookup-form" class="lookup-bar">
-            <input
-              type="text"
-              id="lookup-query"
-              class="input"
-              placeholder="Código (JOSY-4821) ou WhatsApp com DDD"
-              aria-label="Código ou WhatsApp"
-              required
-            />
-            <button type="submit" class="btn btn-dark" id="lookup-btn">Consultar status</button>
-          </form>
-
-          <div id="lookup-error" class="alert alert-error hidden" style="margin-top: 14px;"></div>
+          <div id="lookup-error" class="alert alert-error hidden"></div>
           <div id="lookup-results" class="lookup-results"></div>
         </div>
       </div>
@@ -251,7 +251,7 @@
         <div>
           <h4>Contato</h4>
           <p id="footer-phone"></p>
-          <a href="#consultar">Consultar meu agendamento</a>
+          <a href="#consultar">Meus agendamentos</a>
           <a href="#agendar">Fazer novo agendamento</a>
         </div>
         <div>
@@ -275,14 +275,10 @@
         <button type="button" class="modal-close" id="close-cancel-modal" aria-label="Fechar">×</button>
       </div>
       <p style="font-size: 0.9rem; color: var(--ink-muted); margin-top: 0;">
-        Para confirmar o cancelamento do código <strong id="cancel-modal-code"></strong>, informe os 4 últimos dígitos do WhatsApp cadastrado.
+        Deseja cancelar o agendamento <strong id="cancel-modal-code"></strong>? O horário será liberado imediatamente na agenda.
       </p>
       <div id="cancel-modal-error" class="alert alert-error hidden"></div>
       <form id="cancel-modal-form" class="form-grid">
-        <div class="form-field full">
-          <label for="cancel-phone-last4">4 últimos dígitos do WhatsApp *</label>
-          <input id="cancel-phone-last4" type="text" maxlength="11" class="input" placeholder="Ex.: 4321" required />
-        </div>
         <div class="form-field full">
           <label for="cancel-reason">Motivo (opcional)</label>
           <input id="cancel-reason" type="text" class="input" placeholder="Ex.: Imprevisto no trabalho" />
@@ -295,7 +291,7 @@
     </div>
   </div>
 
-  <script src="./static-api.js"></script>
+  <script src="./firebase-sdk.js"></script>
   <script src="./shared.js"></script>
   <script src="./app.js"></script>
 </body>

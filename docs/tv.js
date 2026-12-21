@@ -291,20 +291,81 @@
     wake();
   }
 
+  function getTodayLocalStr() {
+    const now = new Date();
+    const br = new Date(now.toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' }));
+    const y = br.getFullYear();
+    const m = String(br.getMonth() + 1).padStart(2, '0');
+    const d = String(br.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function applyLiveSnapshot(settings, entries) {
+    const todayStr = getTodayLocalStr();
+    const dateParam = params.get('date') || '';
+    const scope = params.get('scope') || settings.tv_scope || 'upcoming';
+    const showPending =
+      params.get('show_pending') !== null
+        ? params.get('show_pending') !== 'false'
+        : settings.tv_show_pending !== false;
+    const allowed = showPending
+      ? ['in_progress', 'confirmed', 'pending', 'completed']
+      : ['in_progress', 'confirmed', 'completed'];
+    const order = { in_progress: 0, confirmed: 1, pending: 2, completed: 3 };
+
+    state.today = todayStr;
+    state.salon = {
+      name: settings.salon_name || 'Salão da Josy',
+      instagram: settings.salon_instagram || '',
+      phone: settings.salon_phone || ''
+    };
+    state.tv = {
+      theme: settings.tv_theme || 'light',
+      density: settings.tv_density || 'compact',
+      scope,
+      show_pending: showPending,
+      rotate_seconds: Math.max(5, Number(settings.tv_rotate_seconds) || 12),
+      message: settings.tv_message || ''
+    };
+    state.appointments = (entries || [])
+      .filter((a) => {
+        if (!allowed.includes(a.status)) return false;
+        if (dateParam) return a.date === dateParam;
+        if (scope === 'today') return a.date === todayStr;
+        return a.date >= todayStr;
+      })
+      .sort(
+        (a, b) =>
+          (order[a.status] ?? 9) - (order[b.status] ?? 9) ||
+          (a.date + a.start_time).localeCompare(b.date + b.start_time)
+      )
+      .slice(0, 80);
+
+    render();
+  }
+
   async function init() {
     setupControls();
     updateClock();
     setInterval(updateClock, 1000);
     setInterval(tickRotation, 250);
 
+    // Initial load via API (also triggers initial seed on brand-new database)
     await fetchBoard();
-    // Auto refresh every 10s
-    setInterval(fetchBoard, 10000);
 
-    // Instant sync when Josy updates bookings/settings in another browser tab (GitHub Pages / static mode)
-    window.addEventListener('storage', () => {
-      fetchBoard();
-    });
+    // Real-time Firestore listener for instant waiting-room TV updates
+    if (window.JosyFirebase?.subscribeTvBoard) {
+      window.JosyFirebase.subscribeTvBoard(
+        ({ settings, entries }) => applyLiveSnapshot(settings, entries),
+        () => {
+          // Fallback periodic refresh if real-time listener encounters an error
+          setInterval(fetchBoard, 15000);
+        }
+      );
+    } else {
+      setInterval(fetchBoard, 10000);
+    }
+
     window.addEventListener('resize', () => render());
   }
 

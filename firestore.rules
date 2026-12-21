@@ -1,0 +1,83 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection settings (ID: 'public') -> public salon profile & waiting-room TV config (salon_name, salon_tagline, salon_phone, salon_whatsapp, salon_instagram, salon_address, salon_bio, require_approval, slot_interval_minutes, cancellation_policy, tv_theme, tv_density, tv_scope, tv_show_pending, tv_rotate_seconds, tv_message). Written only by verified backend Admin SDK.
+// - Collection private_config (ID: 'admins') -> server-only admin_emails allowlist. Denied to all client SDKs.
+// - Collection admins (ID: Firebase Auth UID) -> verified admin profile (email, name, role == 'admin'). Written only by backend Admin SDK.
+// - Collection services (ID: string) -> salon service catalog (name, category, description, duration_minutes, price_cents, active, sort_order). Accessed via backend API only.
+// - Collection business_hours (ID: '0'..'6') -> weekly schedule (day_of_week, is_open, open_time, close_time, break_start, break_end). Accessed via backend API only.
+// - Collection blocked_slots (ID: string) -> blocked dates/times (date, all_day, start_time, end_time, reason). Accessed via backend API only.
+// - Collection appointments (ID: string) -> private client booking (code, ownerId, ownerEmail, client_name, client_phone, client_phone_digits, client_email, date, start_time, end_time, total_duration_minutes, total_price_cents, status, client_notes, admin_notes, source, services, created_at, updated_at). Written only by verified backend Admin SDK; readable only by owner (ownerId == request.auth.uid) or bootstrapped admin.
+// - Collection tv_entries (ID: matches appointment ID) -> sanitized public waiting-room projection (code, client_name, date, start_time, end_time, total_duration_minutes, status, services) with zero PII (no phone, email, price, or notes). Read by waiting-room TV display; written only by verified backend Admin SDK.
+//
+// Access Matrix:
+// - /settings/public -> get: public (salon info & TV display settings); list/create/update/delete: server-only (denied to clients).
+// - /tv_entries/{entryId} -> get/list: public (sanitized zero-PII waiting-room TV display explicitly requested for presencial clients); create/update/delete: server-only (denied to clients).
+// - /appointments/{appointmentId} -> get/list: owner (resource.data.ownerId == request.auth.uid) or bootstrapped admin; create/update/delete: server-only via verified Firebase ID token in server.js (denied to direct client writes).
+// - /admins/{uid} -> get: owner (uid == request.auth.uid) or admin; list/create/update/delete: denied to clients.
+// - /private_config/{docId}, /services/{serviceId}, /business_hours/{dayId}, /blocked_slots/{blockId} -> read/write: server-only (denied to all clients).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email == 'joaobosco1349@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    // Public salon & TV display settings (single public doc only; server-written)
+    match /settings/{docId} {
+      allow get: if docId == 'public';
+      allow list, create, update, delete: if false;
+    }
+
+    // Sanitized public waiting-room TV entries (no phone, email, price, or private notes; server-written)
+    match /tv_entries/{entryId} {
+      allow get, list: if true;
+      allow create, update, delete: if false;
+    }
+
+    // Private client appointments: strictly owner or bootstrapped admin read; server-verified writes only
+    match /appointments/{appointmentId} {
+      allow get, list: if isAuthenticated()
+        && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    // Verified admin profile keyed by UID (server-written)
+    match /admins/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list, create, update, delete: if false;
+    }
+
+    // Server-only operational collections (read/written exclusively by server.js via Admin SDK)
+    match /private_config/{docId} {
+      allow read, write: if false;
+    }
+
+    match /services/{serviceId} {
+      allow read, write: if false;
+    }
+
+    match /business_hours/{dayId} {
+      allow read, write: if false;
+    }
+
+    match /blocked_slots/{blockId} {
+      allow read, write: if false;
+    }
+
+    // Default deny for any unmatched path
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

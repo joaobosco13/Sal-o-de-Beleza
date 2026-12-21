@@ -10,9 +10,10 @@
     statusBadge,
     buildWhatsAppUrl,
     showToast,
-    setAuthToken,
     api
   } = window.JosyUtils;
+
+  const fb = window.JosyFirebase;
 
   const state = {
     admin: null,
@@ -22,6 +23,7 @@
     services: [],
     schedule: { hours: [], blocks: [], slot_interval_minutes: 30 },
     settings: {},
+    adminEmails: [],
     filters: {
       status: 'all',
       date: '',
@@ -60,7 +62,7 @@
   }
 
   function buildClientWhatsAppLink(appt) {
-    const svcs = appt.services.map((s) => s.service_name).join(', ');
+    const svcs = (appt.services || []).map((s) => s.service_name || s).join(', ');
     let msg;
     if (appt.status === 'confirmed') {
       msg = `Olá ${appt.client_name}! Aqui é a Josy. Seu agendamento (${appt.code}) para ${svcs} no dia ${formatDateBR(appt.date)} às ${appt.start_time} foi LIBERADO e confirmado! Te espero no salão.`;
@@ -73,16 +75,16 @@
   }
 
   function renderAppointmentCard(a, compact = false) {
-    const svcs = a.services.map((s) => s.service_name).join(' · ');
+    const svcs = (a.services || []).map((s) => s.service_name || s).join(' · ');
     const cardClass =
       a.status === 'pending'
         ? 'is-pending'
-        : a.status === 'confirmed'
+        : a.status === 'confirmed' || a.status === 'in_progress'
           ? 'is-confirmed'
           : '';
 
     return `
-      <article class="admin-appt-card ${cardClass}" data-appt-id="${a.id}">
+      <article class="admin-appt-card ${cardClass}" data-appt-id="${escapeHtml(a.id)}">
         <div class="appt-card-top">
           <div>
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -119,25 +121,25 @@
           ${
             a.status === 'pending'
               ? `
-                <button type="button" class="btn btn-success btn-xs" data-action="approve" data-id="${a.id}">✓ Liberar horário</button>
-                <button type="button" class="btn btn-danger-outline btn-xs" data-action="reject" data-id="${a.id}">Recusar</button>
+                <button type="button" class="btn btn-success btn-xs" data-action="approve" data-id="${escapeHtml(a.id)}">✓ Liberar horário</button>
+                <button type="button" class="btn btn-danger-outline btn-xs" data-action="reject" data-id="${escapeHtml(a.id)}">Recusar</button>
               `
               : ''
           }
           ${
             a.status === 'confirmed'
               ? `
-                <button type="button" class="btn btn-primary btn-xs" data-action="start_service" data-id="${a.id}">▶ Chamar / Em atendimento</button>
-                <button type="button" class="btn btn-dark btn-xs" data-action="complete" data-id="${a.id}">Marcar concluído</button>
+                <button type="button" class="btn btn-primary btn-xs" data-action="start_service" data-id="${escapeHtml(a.id)}">▶ Chamar / Em atendimento</button>
+                <button type="button" class="btn btn-dark btn-xs" data-action="complete" data-id="${escapeHtml(a.id)}">Marcar concluído</button>
               `
               : ''
           }
           ${
             a.status === 'in_progress'
-              ? `<button type="button" class="btn btn-dark btn-xs" data-action="complete" data-id="${a.id}">✓ Finalizar atendimento</button>`
+              ? `<button type="button" class="btn btn-dark btn-xs" data-action="complete" data-id="${escapeHtml(a.id)}">✓ Finalizar atendimento</button>`
               : ''
           }
-          <button type="button" class="btn btn-outline btn-xs" data-action="edit" data-id="${a.id}">
+          <button type="button" class="btn btn-outline btn-xs" data-action="edit" data-id="${escapeHtml(a.id)}">
             ${compact ? 'Detalhes' : 'Reagendar / Nota'}
           </button>
           <a href="${buildClientWhatsAppLink(a)}" target="_blank" rel="noopener noreferrer" class="btn btn-soft btn-xs">
@@ -145,7 +147,7 @@
           </a>
           ${
             !compact
-              ? `<button type="button" class="btn btn-soft btn-xs" style="color: var(--status-closed-fg);" data-action="delete" data-id="${a.id}">Excluir</button>`
+              ? `<button type="button" class="btn btn-soft btn-xs" style="color: var(--status-closed-fg);" data-action="delete" data-id="${escapeHtml(a.id)}">Excluir</button>`
               : ''
           }
         </div>
@@ -156,7 +158,7 @@
   function bindAppointmentActions(container, listRef) {
     container.querySelectorAll('[data-action]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const id = Number(btn.dataset.id);
+        const id = btn.dataset.id;
         const action = btn.dataset.action;
         const appt = listRef.find((x) => x.id === id);
         if (!appt) return;
@@ -174,7 +176,7 @@
         } else if (action === 'delete') {
           if (!window.confirm(`Deseja excluir permanentemente o agendamento ${appt.code}?`)) return;
           try {
-            await api(`/api/admin/appointments/${id}`, { method: 'DELETE' });
+            await api(`/api/admin/appointments/${encodeURIComponent(id)}`, { method: 'DELETE' });
             showToast('Agendamento removido.');
             refreshCurrentViews();
           } catch (err) {
@@ -187,7 +189,7 @@
 
   async function quickUpdateAppointment(id, payload, successMsg) {
     try {
-      await api(`/api/admin/appointments/${id}`, {
+      await api(`/api/admin/appointments/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         body: JSON.stringify(payload)
       });
@@ -254,7 +256,7 @@
         bindAppointmentActions(confBox, data.next_confirmed);
       }
     } catch (err) {
-      if (err.status === 401) showLogin();
+      if (err.status === 401 || err.status === 403) showLogin(err.message);
       else showToast(err.message, 'error');
     }
   }
@@ -277,7 +279,7 @@
       box.innerHTML = appointments.map((a) => renderAppointmentCard(a, false)).join('');
       bindAppointmentActions(box, appointments);
     } catch (err) {
-      if (err.status === 401) showLogin();
+      if (err.status === 401 || err.status === 403) showLogin(err.message);
       else showToast(err.message, 'error');
     }
   }
@@ -311,7 +313,7 @@
       .map(
         (s) => `
         <label class="quick-service-option">
-          <input type="checkbox" name="m_service_ids" value="${s.id}" />
+          <input type="checkbox" name="m_service_ids" value="${escapeHtml(s.id)}" />
           <div class="quick-service-info">
             <strong>${escapeHtml(s.name)}</strong>
             <span>${formatDuration(s.duration_minutes)} · ${formatBRL(s.price_cents)}</span>
@@ -355,8 +357,8 @@
                 <span class="service-duration">${formatDuration(s.duration_minutes)}</span>
               </div>
               <div style="display:flex; gap:6px;">
-                <button type="button" class="btn btn-outline btn-xs" data-edit-svc="${s.id}">Editar</button>
-                <button type="button" class="btn btn-danger-outline btn-xs" data-del-svc="${s.id}">Excluir</button>
+                <button type="button" class="btn btn-outline btn-xs" data-edit-svc="${escapeHtml(s.id)}">Editar</button>
+                <button type="button" class="btn btn-danger-outline btn-xs" data-del-svc="${escapeHtml(s.id)}">Excluir</button>
               </div>
             </div>
           </article>`
@@ -365,18 +367,18 @@
 
       grid.querySelectorAll('[data-edit-svc]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const svc = state.services.find((x) => x.id === Number(btn.dataset.editSvc));
+          const svc = state.services.find((x) => x.id === btn.dataset.editSvc);
           if (svc) openServiceModal(svc);
         });
       });
 
       grid.querySelectorAll('[data-del-svc]').forEach((btn) => {
         btn.addEventListener('click', async () => {
-          const svc = state.services.find((x) => x.id === Number(btn.dataset.delSvc));
+          const svc = state.services.find((x) => x.id === btn.dataset.delSvc);
           if (!svc) return;
           if (!window.confirm(`Excluir o serviço "${svc.name}"?`)) return;
           try {
-            await api(`/api/admin/services/${svc.id}`, { method: 'DELETE' });
+            await api(`/api/admin/services/${encodeURIComponent(svc.id)}`, { method: 'DELETE' });
             showToast('Serviço excluído.');
             await loadServices();
           } catch (err) {
@@ -385,7 +387,7 @@
         });
       });
     } catch (err) {
-      if (err.status === 401) showLogin();
+      if (err.status === 401 || err.status === 403) showLogin(err.message);
       else showToast(err.message, 'error');
     }
   }
@@ -412,7 +414,7 @@
 
       const tbody = document.getElementById('hours-table-body');
       const ordered = [1, 2, 3, 4, 5, 6, 0].map((dow) =>
-        data.hours.find((h) => h.day_of_week === dow)
+        data.hours.find((h) => Number(h.day_of_week) === dow)
       );
 
       tbody.innerHTML = ordered
@@ -443,7 +445,7 @@
                 ${b.all_day ? 'Dia inteiro bloqueado' : `Bloqueado das ${b.start_time} às ${b.end_time}`}
                 ${b.reason ? `<div style="font-size:0.84rem; color:var(--ink-muted);">${escapeHtml(b.reason)}</div>` : ''}
               </div>
-              <button type="button" class="btn btn-danger-outline btn-xs" data-del-block="${b.id}">Remover</button>
+              <button type="button" class="btn btn-danger-outline btn-xs" data-del-block="${escapeHtml(b.id)}">Remover</button>
             </div>`
           )
           .join('');
@@ -451,7 +453,9 @@
         blocksBox.querySelectorAll('[data-del-block]').forEach((btn) => {
           btn.addEventListener('click', async () => {
             try {
-              await api(`/api/admin/schedule/blocks/${btn.dataset.delBlock}`, { method: 'DELETE' });
+              await api(`/api/admin/schedule/blocks/${encodeURIComponent(btn.dataset.delBlock)}`, {
+                method: 'DELETE'
+              });
               showToast('Bloqueio removido.');
               await loadSchedule();
             } catch (err) {
@@ -461,7 +465,7 @@
         });
       }
     } catch (err) {
-      if (err.status === 401) showLogin();
+      if (err.status === 401 || err.status === 403) showLogin(err.message);
       else showToast(err.message, 'error');
     }
   }
@@ -469,8 +473,9 @@
   // --- SETTINGS ---
   async function loadSettings() {
     try {
-      const { settings } = await api('/api/admin/settings');
+      const { settings, admin_emails } = await api('/api/admin/settings');
       state.settings = settings;
+      state.adminEmails = admin_emails || [];
       document.getElementById('sidebar-salon-name').textContent = settings.salon_name || 'Salão da Josy';
       document.getElementById('set-name').value = settings.salon_name || '';
       document.getElementById('set-phone').value = settings.salon_phone || '';
@@ -480,76 +485,136 @@
       document.getElementById('set-tagline').value = settings.salon_tagline || '';
       document.getElementById('set-bio').value = settings.salon_bio || '';
       document.getElementById('set-policy').value = settings.cancellation_policy || '';
-      document.getElementById('set-require-approval').checked = settings.require_approval !== 'false';
+      document.getElementById('set-require-approval').checked = settings.require_approval !== false;
+      document.getElementById('set-admin-emails').value = state.adminEmails.join('\n');
     } catch (err) {
-      if (err.status === 401) showLogin();
+      if (err.status === 401 || err.status === 403) showLogin(err.message);
+      else showToast(err.message, 'error');
+    }
+  }
+
+  // --- TV TAB ---
+  function refreshTvPreview() {
+    const iframe = document.getElementById('tv-preview-iframe');
+    if (iframe) {
+      iframe.src = `./tv.html?preview=1&t=${Date.now()}`;
+    }
+  }
+
+  async function loadTvTab() {
+    try {
+      const { settings } = await api('/api/admin/settings');
+      state.settings = settings;
+      document.getElementById('tv-cfg-theme').value = settings.tv_theme || 'light';
+      document.getElementById('tv-cfg-density').value = settings.tv_density || 'compact';
+      document.getElementById('tv-cfg-scope').value = settings.tv_scope || 'upcoming';
+      document.getElementById('tv-cfg-rotate').value = String(settings.tv_rotate_seconds || 12);
+      document.getElementById('tv-cfg-message').value = settings.tv_message || '';
+      document.getElementById('tv-cfg-show-pending').checked = settings.tv_show_pending !== false;
+      refreshTvPreview();
+    } catch (err) {
+      if (err.status === 401 || err.status === 403) showLogin(err.message);
       else showToast(err.message, 'error');
     }
   }
 
   // --- AUTH VIEWS ---
-  function showLogin() {
+  function showLogin(errorMsg = '') {
     state.admin = null;
-    setAuthToken('');
     document.getElementById('admin-shell').classList.add('hidden');
     document.getElementById('login-view').classList.remove('hidden');
+
+    const errBox = document.getElementById('login-error');
+    if (errorMsg) {
+      errBox.textContent = errorMsg;
+      errBox.classList.remove('hidden');
+    } else {
+      errBox.classList.add('hidden');
+    }
+
+    const switchBtn = document.getElementById('switch-account-btn');
+    if (switchBtn) {
+      switchBtn.classList.toggle('hidden', !fb.auth.currentUser);
+    }
+
+    if (fb.isEmbeddedIframe()) {
+      const fbBox = document.getElementById('login-standalone-fallback');
+      const fbLink = document.getElementById('login-standalone-link');
+      fbLink.href = fb.getStandaloneUrl();
+      fbBox.classList.remove('hidden');
+    }
   }
 
   function showDashboard(admin) {
     state.admin = admin;
-    document.getElementById('sidebar-admin-name').textContent = `${admin.name} · Gestão`;
+    document.getElementById('sidebar-admin-name').textContent = `${admin.name || admin.email} · Gestão`;
     document.getElementById('login-view').classList.add('hidden');
     document.getElementById('admin-shell').classList.remove('hidden');
     switchTab('overview');
   }
 
+  async function verifyAdminSession() {
+    try {
+      const me = await api('/api/admin/me');
+      if (me.authenticated && me.isAdmin) {
+        showDashboard(me.admin);
+        return;
+      }
+      if (me.authenticated && !me.isAdmin) {
+        showLogin(
+          `A conta ${me.admin?.email || ''} não tem permissão de administradora. Entre com a conta autorizada da Josy.`
+        );
+        return;
+      }
+    } catch (err) {
+      showLogin(err.message);
+      return;
+    }
+    showLogin();
+  }
+
   async function init() {
-    // Modal close buttons
     document.querySelectorAll('[data-close-modal]').forEach((btn) => {
       btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
     });
 
-    // Phone mask in manual appt modal
     document.getElementById('m-phone').addEventListener('input', (e) => {
       e.target.value = maskPhone(e.target.value);
     });
 
-    // Login submit
-    document.getElementById('login-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
+    document.getElementById('google-login-btn').addEventListener('click', async () => {
       const errBox = document.getElementById('login-error');
       errBox.classList.add('hidden');
-      const email = document.getElementById('login-email').value.trim();
-      const password = document.getElementById('login-password').value;
-
       try {
-        const { admin, token } = await api('/api/admin/login', {
-          method: 'POST',
-          body: JSON.stringify({ email, password })
-        });
-        if (token) setAuthToken(token);
-        showToast('Bem-vinda ao Painel da Josy!');
-        showDashboard(admin);
+        const res = await fb.signInWithGoogle();
+        if (res?.redirected) return;
+        await verifyAdminSession();
       } catch (err) {
         errBox.textContent = err.message;
         errBox.classList.remove('hidden');
+        if (err.needsStandaloneBrowser) {
+          document.getElementById('login-standalone-link').href =
+            err.standaloneUrl || fb.getStandaloneUrl();
+          document.getElementById('login-standalone-fallback').classList.remove('hidden');
+        }
       }
     });
 
-    // Logout
+    document.getElementById('switch-account-btn').addEventListener('click', async () => {
+      await fb.signOutUser();
+      showLogin();
+    });
+
     document.getElementById('logout-btn').addEventListener('click', async () => {
-      await api('/api/admin/logout', { method: 'POST' }).catch(() => {});
-      setAuthToken('');
+      await fb.signOutUser();
       showToast('Sessão encerrada.');
       showLogin();
     });
 
-    // Sidebar nav
     document.querySelectorAll('.admin-nav-btn[data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
-    // Overview shortcuts
     document.getElementById('overview-refresh-btn').addEventListener('click', loadOverview);
     document.getElementById('overview-new-appt-btn').addEventListener('click', openManualApptModal);
     document.getElementById('appt-new-btn').addEventListener('click', openManualApptModal);
@@ -564,7 +629,6 @@
       switchTab('appointments');
     });
 
-    // Appointments filters
     function syncStatusFilterPills() {
       document.querySelectorAll('#appt-status-filters .pill').forEach((p) => {
         p.classList.toggle('active', p.dataset.status === state.filters.status);
@@ -601,14 +665,13 @@
       loadAppointments();
     });
 
-    // Manual appointment submit
     document.getElementById('manual-appt-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const errBox = document.getElementById('manual-appt-error');
       errBox.classList.add('hidden');
       const serviceIds = Array.from(
         document.querySelectorAll('input[name="m_service_ids"]:checked')
-      ).map((el) => Number(el.value));
+      ).map((el) => el.value);
 
       try {
         await api('/api/admin/appointments', {
@@ -633,15 +696,14 @@
       }
     });
 
-    // Edit appointment submit
     document.getElementById('edit-appt-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const errBox = document.getElementById('edit-appt-error');
       errBox.classList.add('hidden');
-      const id = Number(document.getElementById('e-id').value);
+      const id = document.getElementById('e-id').value;
 
       try {
-        await api(`/api/admin/appointments/${id}`, {
+        await api(`/api/admin/appointments/${encodeURIComponent(id)}`, {
           method: 'PATCH',
           body: JSON.stringify({
             status: document.getElementById('e-status').value,
@@ -660,7 +722,6 @@
       }
     });
 
-    // Services modal
     document.getElementById('add-service-btn').addEventListener('click', () => openServiceModal(null));
     document.getElementById('service-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -678,7 +739,10 @@
 
       try {
         if (id) {
-          await api(`/api/admin/services/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+          await api(`/api/admin/services/${encodeURIComponent(id)}`, {
+            method: 'PUT',
+            body: JSON.stringify(payload)
+          });
           showToast('Serviço atualizado!');
         } else {
           await api('/api/admin/services', { method: 'POST', body: JSON.stringify(payload) });
@@ -692,15 +756,14 @@
       }
     });
 
-    // Schedule save
     document.getElementById('save-hours-btn').addEventListener('click', async () => {
       const rows = Array.from(document.querySelectorAll('#hours-table-body tr')).map((tr) => ({
         day_of_week: Number(tr.dataset.dow),
         is_open: tr.querySelector('.h-open').checked,
         open_time: tr.querySelector('.h-start').value,
         close_time: tr.querySelector('.h-end').value,
-        break_start: tr.querySelector('.h-bstart').value || null,
-        break_end: tr.querySelector('.h-bend').value || null
+        break_start: tr.querySelector('.h-bstart').value || '',
+        break_end: tr.querySelector('.h-bend').value || ''
       }));
       const slot_interval_minutes = Number(document.getElementById('slot-interval-select').value);
 
@@ -715,7 +778,6 @@
       }
     });
 
-    // Block type toggle & submit
     document.getElementById('block-type').addEventListener('change', (e) => {
       const partial = e.target.value === 'partial';
       document.getElementById('block-start-wrap').classList.toggle('hidden', !partial);
@@ -731,8 +793,8 @@
           body: JSON.stringify({
             date: document.getElementById('block-date').value,
             all_day: allDay,
-            start_time: allDay ? null : document.getElementById('block-start').value,
-            end_time: allDay ? null : document.getElementById('block-end').value,
+            start_time: allDay ? '' : document.getElementById('block-start').value,
+            end_time: allDay ? '' : document.getElementById('block-end').value,
             reason: document.getElementById('block-reason').value.trim()
           })
         });
@@ -746,9 +808,14 @@
       }
     });
 
-    // Settings submit
     document.getElementById('settings-form').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const adminEmails = document
+        .getElementById('set-admin-emails')
+        .value.split(/[\n,;]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter((s) => s.includes('@'));
+
       try {
         await api('/api/admin/settings', {
           method: 'PUT',
@@ -761,7 +828,8 @@
             salon_tagline: document.getElementById('set-tagline').value.trim(),
             salon_bio: document.getElementById('set-bio').value.trim(),
             cancellation_policy: document.getElementById('set-policy').value.trim(),
-            require_approval: document.getElementById('set-require-approval').checked ? 'true' : 'false'
+            require_approval: document.getElementById('set-require-approval').checked,
+            admin_emails: adminEmails
           })
         });
         showToast('Configurações salvas!');
@@ -771,7 +839,6 @@
       }
     });
 
-    // Painel TV controls
     document.getElementById('refresh-tv-preview-btn').addEventListener('click', () => {
       refreshTvPreview();
       showToast('Prévia da TV atualizada!');
@@ -796,11 +863,12 @@
             tv_theme: document.getElementById('tv-cfg-theme').value,
             tv_density: document.getElementById('tv-cfg-density').value,
             tv_scope: document.getElementById('tv-cfg-scope').value,
-            tv_rotate_seconds: String(
-              Math.max(5, Math.min(60, Number(document.getElementById('tv-cfg-rotate').value) || 12))
+            tv_rotate_seconds: Math.max(
+              5,
+              Math.min(60, Number(document.getElementById('tv-cfg-rotate').value) || 12)
             ),
             tv_message: document.getElementById('tv-cfg-message').value.trim(),
-            tv_show_pending: document.getElementById('tv-cfg-show-pending').checked ? 'true' : 'false'
+            tv_show_pending: document.getElementById('tv-cfg-show-pending').checked
           })
         });
         showToast('Configurações do Painel TV salvas!');
@@ -810,59 +878,13 @@
       }
     });
 
-    // Password change
-    document.getElementById('password-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      try {
-        await api('/api/admin/password', {
-          method: 'POST',
-          body: JSON.stringify({
-            current_password: document.getElementById('pwd-current').value,
-            new_password: document.getElementById('pwd-new').value
-          })
-        });
-        showToast('Senha atualizada com sucesso!');
-        document.getElementById('password-form').reset();
-      } catch (err) {
-        showToast(err.message, 'error');
+    fb.onAuthStateChanged(async (user) => {
+      if (user) {
+        await verifyAdminSession();
+      } else {
+        showLogin();
       }
     });
-
-    // Check existing session
-    try {
-      const me = await api('/api/admin/me');
-      if (me.authenticated) {
-        showDashboard(me.admin);
-        return;
-      }
-    } catch {
-      // Not authenticated
-    }
-    showLogin();
-  }
-
-  function refreshTvPreview() {
-    const iframe = document.getElementById('tv-preview-iframe');
-    if (iframe) {
-      iframe.src = `./tv.html?preview=1&t=${Date.now()}`;
-    }
-  }
-
-  async function loadTvTab() {
-    try {
-      const { settings } = await api('/api/admin/settings');
-      state.settings = settings;
-      document.getElementById('tv-cfg-theme').value = settings.tv_theme || 'light';
-      document.getElementById('tv-cfg-density').value = settings.tv_density || 'compact';
-      document.getElementById('tv-cfg-scope').value = settings.tv_scope || 'upcoming';
-      document.getElementById('tv-cfg-rotate').value = settings.tv_rotate_seconds || '12';
-      document.getElementById('tv-cfg-message').value = settings.tv_message || '';
-      document.getElementById('tv-cfg-show-pending').checked = settings.tv_show_pending !== 'false';
-      refreshTvPreview();
-    } catch (err) {
-      if (err.status === 401) showLogin();
-      else showToast(err.message, 'error');
-    }
   }
 
   document.addEventListener('DOMContentLoaded', init);

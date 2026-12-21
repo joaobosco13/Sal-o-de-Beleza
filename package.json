@@ -1,11 +1,16 @@
 {
   "name": "salao-da-josy",
-  "version": "1.0.0",
-  "description": "Sistema completo de agendamento e gestão para o Salão da Josy",
+  "version": "2.0.0",
+  "description": "Sistema completo de agendamento, gestão e painel TV para o Salão da Josy",
   "main": "server.js",
   "scripts": {
+    "build": "bun build src/client-firebase.js --outfile=docs/firebase-sdk.js --bundle --format=iife --minify",
     "start": "node server.js",
     "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "firebase": "^11.6.0",
+    "firebase-admin": "^13.2.0"
   },
   "engines": {
     "node": ">=22.0.0"

@@ -1,0 +1,182 @@
+{
+  "entities": {
+    "SalonSettings": {
+      "title": "Salon Settings",
+      "description": "Public salon metadata, booking approval policy, and waiting-room TV configuration.",
+      "type": "object",
+      "properties": {
+        "salon_name": { "type": "string", "maxLength": 120 },
+        "salon_tagline": { "type": "string", "maxLength": 300 },
+        "salon_phone": { "type": "string", "maxLength": 40 },
+        "salon_whatsapp": { "type": "string", "maxLength": 30 },
+        "salon_instagram": { "type": "string", "maxLength": 80 },
+        "salon_address": { "type": "string", "maxLength": 240 },
+        "salon_bio": { "type": "string", "maxLength": 1000 },
+        "require_approval": { "type": "boolean" },
+        "slot_interval_minutes": { "type": "integer" },
+        "cancellation_policy": { "type": "string", "maxLength": 500 },
+        "tv_theme": { "type": "string", "pattern": "^(light|dark)$" },
+        "tv_density": { "type": "string", "pattern": "^(compact|comfortable)$" },
+        "tv_scope": { "type": "string", "pattern": "^(today|upcoming)$" },
+        "tv_show_pending": { "type": "boolean" },
+        "tv_rotate_seconds": { "type": "integer" },
+        "tv_message": { "type": "string", "maxLength": 300 }
+      },
+      "required": ["salon_name", "require_approval", "slot_interval_minutes"]
+    },
+    "AdminConfig": {
+      "title": "Admin Access Config",
+      "description": "Server-only list of authorized administrator emails.",
+      "type": "object",
+      "properties": {
+        "admin_emails": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 160 }
+        }
+      },
+      "required": ["admin_emails"]
+    },
+    "AdminUser": {
+      "title": "Admin User",
+      "description": "Verified administrator role record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "name": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "pattern": "^admin$" }
+      },
+      "required": ["email", "role"]
+    },
+    "Service": {
+      "title": "Salon Service",
+      "description": "A beauty service offered by Salão da Josy.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 400 },
+        "duration_minutes": { "type": "integer" },
+        "price_cents": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "sort_order": { "type": "integer" }
+      },
+      "required": ["name", "category", "duration_minutes", "price_cents", "active"]
+    },
+    "BusinessHour": {
+      "title": "Business Hour",
+      "description": "Weekly operating schedule for a specific day of week (0-6).",
+      "type": "object",
+      "properties": {
+        "day_of_week": { "type": "integer" },
+        "is_open": { "type": "boolean" },
+        "open_time": { "type": "string", "pattern": "^[0-9]{2}:[0-9]{2}$" },
+        "close_time": { "type": "string", "pattern": "^[0-9]{2}:[0-9]{2}$" },
+        "break_start": { "type": "string", "maxLength": 5 },
+        "break_end": { "type": "string", "maxLength": 5 }
+      },
+      "required": ["day_of_week", "is_open", "open_time", "close_time"]
+    },
+    "BlockedSlot": {
+      "title": "Blocked Slot",
+      "description": "Specific date or time range blocked by Josy for holidays or breaks.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "all_day": { "type": "boolean" },
+        "start_time": { "type": "string", "maxLength": 5 },
+        "end_time": { "type": "string", "maxLength": 5 },
+        "reason": { "type": "string", "maxLength": 200 }
+      },
+      "required": ["date", "all_day"]
+    },
+    "Appointment": {
+      "title": "Client Appointment",
+      "description": "Private client booking owned by the signed-in client (ownerId) and managed by Josy.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 20, "pattern": "^JOSY-[0-9]{4,6}$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "ownerEmail": { "type": "string", "maxLength": 160 },
+        "client_name": { "type": "string", "maxLength": 120 },
+        "client_phone": { "type": "string", "maxLength": 30 },
+        "client_phone_digits": { "type": "string", "maxLength": 20 },
+        "client_email": { "type": "string", "maxLength": 160 },
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "start_time": { "type": "string", "pattern": "^[0-9]{2}:[0-9]{2}$" },
+        "end_time": { "type": "string", "pattern": "^[0-9]{2}:[0-9]{2}$" },
+        "total_duration_minutes": { "type": "integer" },
+        "total_price_cents": { "type": "integer" },
+        "status": { "type": "string", "pattern": "^(pending|confirmed|in_progress|completed|rejected|cancelled)$" },
+        "client_notes": { "type": "string", "maxLength": 500 },
+        "admin_notes": { "type": "string", "maxLength": 500 },
+        "source": { "type": "string", "pattern": "^(online|manual)$" },
+        "services": { "type": "array" },
+        "created_at": { "type": "string", "maxLength": 40 },
+        "updated_at": { "type": "string", "maxLength": 40 }
+      },
+      "required": [
+        "code",
+        "ownerId",
+        "client_name",
+        "client_phone",
+        "date",
+        "start_time",
+        "end_time",
+        "total_duration_minutes",
+        "total_price_cents",
+        "status",
+        "services"
+      ]
+    },
+    "TvEntry": {
+      "title": "Public TV Waiting-Room Entry",
+      "description": "Sanitized waiting-room projection (no phone numbers, emails, prices, or private notes) for the salon TV board.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 20 },
+        "client_name": { "type": "string", "maxLength": 120 },
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "start_time": { "type": "string", "pattern": "^[0-9]{2}:[0-9]{2}$" },
+        "end_time": { "type": "string", "pattern": "^[0-9]{2}:[0-9]{2}$" },
+        "total_duration_minutes": { "type": "integer" },
+        "status": { "type": "string", "pattern": "^(pending|confirmed|in_progress|completed)$" },
+        "services": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["code", "client_name", "date", "start_time", "end_time", "status", "services"]
+    }
+  },
+  "firestore": {
+    "/settings/{docId}": {
+      "schema": "SalonSettings",
+      "description": "Public salon settings document at /settings/public"
+    },
+    "/private_config/{docId}": {
+      "schema": "AdminConfig",
+      "description": "Server-only admin email allowlist at /private_config/admins"
+    },
+    "/admins/{uid}": {
+      "schema": "AdminUser",
+      "description": "Verified administrator profile keyed by Firebase Auth UID"
+    },
+    "/services/{serviceId}": {
+      "schema": "Service",
+      "description": "Catalog of salon services"
+    },
+    "/business_hours/{dayId}": {
+      "schema": "BusinessHour",
+      "description": "Weekly operating hours keyed by day_of_week (0..6)"
+    },
+    "/blocked_slots/{blockId}": {
+      "schema": "BlockedSlot",
+      "description": "Dates or time ranges blocked by Josy"
+    },
+    "/appointments/{appointmentId}": {
+      "schema": "Appointment",
+      "description": "Private client appointments owned by ownerId and managed by Josy"
+    },
+    "/tv_entries/{entryId}": {
+      "schema": "TvEntry",
+      "description": "Sanitized public waiting-room entries displayed on the salon TV"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "high-ranger-v3x0l",
+    "production": "high-ranger-v3x0l"
+  }
+}
